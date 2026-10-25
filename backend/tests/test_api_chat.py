@@ -14,7 +14,7 @@ async def test_chat_endpoint_success():
     """Test the POST /api/chat/ endpoint with a successful agent response"""
 
     # Mock the LangGraph agent's ainvoke method
-    mock_response = {"messages": [AIMessage(content="I found 2 photos of money for you.")]}
+    mock_response = {"messages": [AIMessage(content="I found 2 photos of money for you.")], "photos": []}
 
     with patch("src.main.agent_app.ainvoke", new_callable=AsyncMock) as mock_ainvoke:
         mock_ainvoke.return_value = mock_response
@@ -40,7 +40,7 @@ async def test_chat_endpoint_persistence():
     """Test that chat endpoint passes the thread_id to the agent"""
 
     with patch("src.main.agent_app.ainvoke", new_callable=AsyncMock) as mock_ainvoke:
-        mock_ainvoke.return_value = {"messages": [AIMessage(content="Hi")]}
+        mock_ainvoke.return_value = {"messages": [AIMessage(content="Hi")], "photos": []}
 
         response = client.post("/api/chat/", json={"message": "Hello", "thread_id": "thread_abc"})
 
