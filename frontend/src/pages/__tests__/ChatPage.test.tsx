@@ -157,4 +157,47 @@ describe('ChatPage', () => {
         await waitFor(() => expect(screen.getByText(/prepayment/i)).toBeInTheDocument())
         expect(screen.queryByText(/raw backend detail/)).not.toBeInTheDocument()
     })
+
+    it('shows a localized 404 message for a 422 model-not-found provider error', async () => {
+        server.use(
+            http.post('http://localhost:8000/api/chat/', () =>
+                HttpResponse.json({ detail: 'Model not found: gemini-2.0-flash — use gemini-2.5-flash' }, { status: 422 })),
+        )
+        renderPage()
+        fireEvent.change(screen.getByPlaceholderText(/ask something/i), {
+            target: { value: 'find photos' },
+        })
+        fireEvent.click(screen.getByRole('button', { name: /send/i }))
+        await waitFor(() => expect(screen.getByText(/model was not found/i)).toBeInTheDocument())
+        expect(screen.queryByText(/gemini-2.0-flash/)).not.toBeInTheDocument()
+    })
+
+    it('falls back to raw message for a 422 validation error with array detail', async () => {
+        server.use(
+            http.post('http://localhost:8000/api/chat/', () =>
+                HttpResponse.json({ detail: [{ msg: 'field required' }] }, { status: 422 })),
+        )
+        renderPage()
+        fireEvent.change(screen.getByPlaceholderText(/ask something/i), {
+            target: { value: 'find photos' },
+        })
+        fireEvent.click(screen.getByRole('button', { name: /send/i }))
+        await waitFor(() => expect(screen.getByText(/API error 422/)).toBeInTheDocument())
+        expect(screen.queryByText(/model was not found/i)).not.toBeInTheDocument()
+    })
+
+    it('shows the Russian 404 message for a 422 model-not-found error in RU locale', async () => {
+        i18n.changeLanguage('ru')
+        server.use(
+            http.post('http://localhost:8000/api/chat/', () =>
+                HttpResponse.json({ detail: 'Model not found' }, { status: 422 })),
+        )
+        renderPage()
+        fireEvent.change(screen.getByPlaceholderText('Спросите что-нибудь о ваших фотографиях...'), {
+            target: { value: 'find photos' },
+        })
+        fireEvent.click(screen.getByRole('button', { name: /отправить/i }))
+        await waitFor(() => expect(screen.getByText(/Модель не найдена/)).toBeInTheDocument())
+        expect(screen.queryByText(/Model not found/)).not.toBeInTheDocument()
+    })
 })

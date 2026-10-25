@@ -23,9 +23,12 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
         ...init,
     })
     if (!res.ok) {
-        let detail: string | undefined
+        let detail: unknown
         try { detail = (await res.json()).detail } catch { /* ignore */ }
-        throw new ApiError(res.status, detail ?? `API error ${res.status}: ${path}`)
+        const message = typeof detail === 'string' && detail.length > 0
+            ? detail
+            : `API error ${res.status}: ${path}`
+        throw new ApiError(res.status, message)
     }
     return res.json() as Promise<T>
 }

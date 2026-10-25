@@ -171,6 +171,10 @@ export function ChatPage() {
             let msg: string
             if (err instanceof ApiError && ['401', '402', '404', '429'].includes(String(err.status))) {
                 msg = t(`chat.errors.${err.status}`)
+            } else if (err instanceof ApiError && err.status === 422 && !err.message.startsWith('API error ')) {
+                // Provider model-not-found is HTTP 422 on the backend; reuse the 404 key.
+                // Generic "API error 422" (e.g. request validation with array detail) stays a raw fallback.
+                msg = t('chat.errors.404')
             } else {
                 msg = err instanceof Error ? err.message : 'Unknown error'
             }
