@@ -51,3 +51,48 @@ async def test_chat_endpoint_persistence():
         # So inputs is args[0], config is args[1]
         args, _ = mock_ainvoke.call_args
         assert args[1]["configurable"]["thread_id"] == "thread_abc"
+
+
+def test_chat_billing_error_returns_402():
+    with patch("src.main.agent_app.ainvoke", new_callable=AsyncMock) as mock_ainvoke:
+        mock_ainvoke.side_effect = Exception(
+            "402 RESOURCE_EXHAUSTED. Your prepayment credits are depleted."
+        )
+        with patch(
+            "src.provider_errors._provider_for_role", return_value="google_genai"
+        ):
+            response = client.post(
+                "/api/chat/", json={"message": "hi", "thread_id": "t1"}
+            )
+    assert response.status_code == 402
+    detail = response.json()["detail"].lower()
+    assert "billing" in detail or "top up" in detail
+
+
+def test_chat_ollama_404_does_not_show_google_hint():
+    with patch("src.main.agent_app.ainvoke", new_callable=AsyncMock) as mock_ainvoke:
+        mock_ainvoke.side_effect = RuntimeError(
+            "Request failed: Status 404: model 'nomic-embed-text' not found"
+        )
+        with patch(
+            "src.provider_errors._provider_for_role", return_value="ollama"
+        ):
+            response = client.post(
+                "/api/chat/", json={"message": "hi", "thread_id": "t2"}
+            )
+    assert response.status_code == 422
+    detail = response.json()["detail"].lower()
+    assert "ollama pull" in detail
+    assert "gemini" not in detail
+
+
+def test_chat_auth_error_returns_401():
+    with patch("src.main.agent_app.ainvoke", new_callable=AsyncMock) as mock_ainvoke:
+        mock_ainvoke.side_effect = Exception("401 Unauthorized: invalid api key")
+        with patch(
+            "src.provider_errors._provider_for_role", return_value="openai"
+        ):
+            response = client.post(
+                "/api/chat/", json={"message": "hi", "thread_id": "t3"}
+            )
+    assert response.status_code == 401
