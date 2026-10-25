@@ -77,3 +77,19 @@ def test_enrich_task_error_keeps_unrecognized_error_unchanged():
     with patch("src.provider_errors._provider_for_role", return_value=None):
         msg = enrich_task_error("final_embedding_task", raw)
     assert msg == raw
+
+
+def test_enrich_task_error_appends_ollama_pull_hint():
+    raw = "RuntimeError: Request failed: Status 404: model 'nomic-embed-text' not found"
+    with patch(
+        "src.provider_errors._provider_for_role", return_value="ollama"
+    ):
+        msg = enrich_task_error("final_embedding_task", raw)
+    assert raw in msg
+    assert "ollama pull" in msg.lower()
+
+
+def test_enrich_task_error_returns_original_for_unknown_error():
+    with patch("src.provider_errors._provider_for_role", return_value="openai"):
+        msg = enrich_task_error("vision_task", "disk on fire")
+    assert msg == "disk on fire"
