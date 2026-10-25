@@ -7,6 +7,15 @@ import type {
 
 export const MODEL_CONFIGS_CHANGED_EVENT = 'photorag:model-configs-changed'
 
+export class ApiError extends Error {
+    readonly status: number
+    constructor(status: number, message: string) {
+        super(message)
+        this.name = 'ApiError'
+        this.status = status
+    }
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     const base = await getBaseUrl()
     const res = await fetch(`${base}${path}`, {
@@ -16,7 +25,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     if (!res.ok) {
         let detail: string | undefined
         try { detail = (await res.json()).detail } catch { /* ignore */ }
-        throw new Error(detail ?? `API error ${res.status}: ${path}`)
+        throw new ApiError(res.status, detail ?? `API error ${res.status}: ${path}`)
     }
     return res.json() as Promise<T>
 }
