@@ -1,0 +1,79 @@
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from src.provider_errors import _provider_for_role, classify_provider_error, enrich_task_error
+
+
+def test_billing_error_maps_to_402_with_actionable_detail():
+    raw = (
+        "402 RESOURCE_EXHAUSTED. Your prepayment credits are depleted. "
+        "Please billing up billing at https://console.cloud.google.com/billing"
+    )
+    exc = classify_provider_error(raw, "google_genai")
+    assert exc is not None
+    assert exc.status_code == 402
+    assert "billing" in exc.detail.lower() or "top up" in exc.detail.lower()
+    assert "free tier" in exc.detail.lower() or "new project" in exc.detail.lower()
+
+
+def test_openai_quota_maps_to_429():
+    exc = classify_provider_error("Error code: 429 - {'error': {'code': 'insufficient_quota'}}", "openai")
+    assert exc is not None
+    assert exc.status_code == 429
+
+
+def test_google_not_found_keeps_google_hint():
+    exc = classify_provider_error("404 Not Found: The requested resource was not found", "google_genai")
+    assert exc is not None
+    assert exc.status_code == 422
+    assert "gemini" in exc.detail.lower()
+
+
+def test_ollama_404_gets_ollama_hint_not_google():
+    # Reproduced failure: missing nomic-embed-text surfaced the Google hint.
+    raw = "RuntimeError: Request failed: Status 404: model 'nomic-embed-text' not found, try pulling it first"
+    exc = classify_provider_error(raw, "ollama")
+    assert exc is not None
+    assert exc.status_code == 422
+    assert "ollama pull" in exc.detail.lower()
+    assert "gemini" not in exc.detail.lower()
+
+
+def test_auth_error_maps_to_401():
+    exc = classify_provider_error("401 Unauthorized: invalid api key", "openai")
+    assert exc is not None
+    assert exc.status_code == 401
+    assert "models page" in exc.detail.lower()
+
+
+def test_unknown_error_returns_none():
+    assert classify_provider_error("something exploded", "openai") is None
+
+
+def test_provider_for_role_gracefully_returns_none_without_db():
+    assert _provider_for_role("") is None
+    with patch("src.queues.queue_config.read_model_config_from_db", return_value=None):
+        assert _provider_for_role("embedding") is None
+    with patch(
+        "src.queues.queue_config.read_model_config_from_db",
+        return_value={"model_provider": "ollama"},
+    ):
+        assert _provider_for_role("embedding") == "ollama"
+
+
+def test_enrich_task_error_appends_provider_guidance():
+    raw = "RuntimeError: Request failed: Status 404: model not found"
+    # enrich_task_error reads provider from DB; with no DB the provider is None,
+    # guidance still applies via generic path.
+    with patch("src.provider_errors._provider_for_role", return_value=None):
+        msg = enrich_task_error("final_embedding_task", raw)
+    assert "404" in msg
+    assert msg == raw + "\n" + classify_provider_error(raw, None).detail
+
+
+def test_enrich_task_error_keeps_unrecognized_error_unchanged():
+    raw = "something exploded"
+    with patch("src.provider_errors._provider_for_role", return_value=None):
+        msg = enrich_task_error("final_embedding_task", raw)
+    assert msg == raw
