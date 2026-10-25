@@ -143,4 +143,18 @@ describe('ChatPage', () => {
         renderPage()
         expect(screen.getByPlaceholderText('Спросите что-нибудь о ваших фотографиях...')).toBeInTheDocument()
     })
+
+    it('shows a localized message for a 402 provider billing error', async () => {
+        server.use(
+            http.post('http://localhost:8000/api/chat/', () =>
+                HttpResponse.json({ detail: 'raw backend detail' }, { status: 402 })),
+        )
+        renderPage()
+        fireEvent.change(screen.getByPlaceholderText(/ask something/i), {
+            target: { value: 'find photos' },
+        })
+        fireEvent.click(screen.getByRole('button', { name: /send/i }))
+        await waitFor(() => expect(screen.getByText(/prepayment/i)).toBeInTheDocument())
+        expect(screen.queryByText(/raw backend detail/)).not.toBeInTheDocument()
+    })
 })
