@@ -46,7 +46,7 @@
     "title": "Agente IA",
     "errors": {
       "401": "La clave API no es válida o falta. Revísala en la página de Modelos.",
-      "402": "El proveedor informa de créditos de prepago agotados o de facturación ausente. Recarga el saldo o usa una clave de proyecto Free Tier.",
+      "402": "El proveedor informa de créditos de prepago agotados o de falta de facturación. Recarga el saldo o usa una clave de proyecto Free Tier.",
       "404": "El modelo no se encontró. Comprueba el nombre del modelo en la página de Modelos.",
       "429": "Se superó el límite de peticiones o la cuota. Inténtalo de nuevo más tarde."
     }

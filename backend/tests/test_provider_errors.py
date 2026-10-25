@@ -68,8 +68,7 @@ def test_enrich_task_error_appends_provider_guidance():
     # guidance still applies via generic path.
     with patch("src.provider_errors._provider_for_role", return_value=None):
         msg = enrich_task_error("final_embedding_task", raw)
-    assert "404" in msg
-    assert msg == raw + "\n" + classify_provider_error(raw, None).detail
+    assert msg == raw + "\nModel not found. Check the model name on the Models page."
 
 
 def test_enrich_task_error_keeps_unrecognized_error_unchanged():
@@ -81,9 +80,7 @@ def test_enrich_task_error_keeps_unrecognized_error_unchanged():
 
 def test_enrich_task_error_appends_ollama_pull_hint():
     raw = "RuntimeError: Request failed: Status 404: model 'nomic-embed-text' not found"
-    with patch(
-        "src.provider_errors._provider_for_role", return_value="ollama"
-    ):
+    with patch("src.provider_errors._provider_for_role", return_value="ollama"):
         msg = enrich_task_error("final_embedding_task", raw)
     assert raw in msg
     assert "ollama pull" in msg.lower()
@@ -93,3 +90,11 @@ def test_enrich_task_error_returns_original_for_unknown_error():
     with patch("src.provider_errors._provider_for_role", return_value="openai"):
         msg = enrich_task_error("vision_task", "disk on fire")
     assert msg == "disk on fire"
+
+
+def test_enrich_task_error_keeps_guidance_visible_when_truncated():
+    raw = "401 Unauthorized: invalid api key " + "x" * 2100
+    with patch("src.provider_errors._provider_for_role", return_value=None):
+        msg = enrich_task_error("final_embedding_task", raw, max_len=2000)
+    assert len(msg) <= 2000
+    assert msg.endswith("API key is invalid or missing. Check your settings on the Models page.")

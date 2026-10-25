@@ -196,8 +196,8 @@ async def track_task(photo_id: int, phase: str, task_name: str):
     except Exception as exc:
         from src.provider_errors import enrich_task_error
 
-        error_text = enrich_task_error(task_name, exc)
-        _update_task_id(task_id, status="failed", finished_at=datetime.now(timezone.utc), error=error_text[:2000])
+        error_text = enrich_task_error(task_name, exc, max_len=2000)
+        _update_task_id(task_id, status="failed", finished_at=datetime.now(timezone.utc), error=error_text)
         raise
     finally:
         _inference_ids.reset(token)

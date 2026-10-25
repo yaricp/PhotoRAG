@@ -60,10 +60,14 @@ def classify_provider_error(exc: Exception | str, provider: str | None) -> HTTPE
     return None
 
 
-def enrich_task_error(task_name: str, exc: Exception | str) -> str:
+def enrich_task_error(task_name: str, exc: Exception | str, max_len: int | None = None) -> str:
     base = str(exc)
     provider = _provider_for_role(TASK_ROLE.get(task_name, ""))
     hint = classify_provider_error(exc, provider)
     if hint is None:
-        return base
-    return f"{base}\n{hint.detail}"
+        return base if max_len is None else base[:max_len]
+    suffix = f"\n{hint.detail}"
+    if max_len is None:
+        return base + suffix
+    # Keep the guidance visible: shrink the base error instead of clipping the suffix.
+    return base[: max(0, max_len - len(suffix))] + suffix

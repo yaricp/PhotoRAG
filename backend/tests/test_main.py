@@ -268,7 +268,11 @@ def test_remote_model_save_resets_registry_cache():
     mock_reset.assert_called_with("chat")
 
 
-def test_local_model_save_still_resets_and_warms_up():
+def test_local_model_save_still_resets_and_starts_warmup_thread():
+    # Note: the warmup target itself is an asynccontextmanager coroutine factory
+    # (latent pre-existing issue, out of scope) — this test pins the thread start.
+    from src.main import _eager_load_chat_model
+
     update_data = {"mode": "local", "model_name": "Qwen/Qwen2.5-Coder-3B-Instruct"}
     with (
         patch("src.ai.registry.registry.reset_model") as mock_reset,
@@ -278,3 +282,7 @@ def test_local_model_save_still_resets_and_warms_up():
     assert response.status_code == 200
     mock_reset.assert_called_with("chat")
     mock_thread.assert_called_once()
+    kwargs = mock_thread.call_args.kwargs
+    assert kwargs["target"] is _eager_load_chat_model
+    assert kwargs["name"] == "chat-warmup"
+    assert kwargs["daemon"] is True
