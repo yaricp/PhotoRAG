@@ -754,14 +754,17 @@ def update_model_endpoint(config_type: str, request: AIModelConfigUpdate, db: Se
         db.rollback()
         raise
 
-    # When switching to local, trigger eager loading immediately
+    # Reset the cached instance on every successful save so the new settings
+    # apply to the next request in every mode (fix: remote saves used to keep
+    # serving the old client until app restart).
+    from src.ai.registry import registry as _registry
+
+    _registry.reset_model(config_type)
+
     if request.mode == "local":
         import threading
 
         if config_type == "chat":
-            from src.ai.registry import registry as _registry
-
-            _registry.reset_model("chat")
             threading.Thread(target=_eager_load_chat_model, name="chat-warmup", daemon=True).start()
         elif config_type == "vision":
             from src.queues.vision_queue import warmup_vision_model
