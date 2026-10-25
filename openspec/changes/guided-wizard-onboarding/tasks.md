@@ -72,13 +72,13 @@
 
 ## 9. Provider errors and model-config reliability
 
-- [ ] 9.1 Map `402 RESOURCE_EXHAUSTED` / prepayment / billing errors in `chat_with_agent_endpoint` (`backend/src/main.py`) to an explicit HTTP 402 with actionable detail (top up prepay credits, enable billing, or use a key from a Free Tier project — ai.studio/projects); extend the existing 429/404/401 classification (already at `main.py:606-623`).
-- [ ] 9.1a Make error classification role/provider-aware instead of substring-based: an Ollama `RuntimeError('… (HTTP 404) …')` for a missing pulled model must yield "model not installed — `ollama pull <name>`", never the Google "Model not found — use gemini-2.0-flash" hint (reproduced failure: semantic search with missing `nomic-embed-text` returned the wrong Google advice).
-- [ ] 9.1b Extend the classification to pipeline model-call paths (vision/OCR/embedding/translator task failures) so processing failures show the same provider-matched guidance instead of raw exception text.
-- [ ] 9.2 Localize known provider-error statuses (402/429/401/404) in the chat UI via i18next keys (EN/RU/ES); fall back to backend `detail` for unknown statuses (`apiFetch` already surfaces it, `client.ts:16-19`).
-- [ ] 9.3 Add tests: backend mapping 402 → HTTP 402 with billing detail (reproduce with the google.genai ClientError shape from the real log); frontend shows localized 402 message instead of "API error 500".
-- [ ] 9.4 Fix `PUT /api/models/{role}` (`main.py:727-807`, D21): reset the cached model instance for the saved role on **every** successful save, remote mode included (currently `reset_model`/warmup runs only under `if request.mode == "local"` — reproduced: a new Gemini key kept returning 402 until full app restart); preserve the local-mode eager loading and the embedding dimension VSS rebuild.
-- [ ] 9.5 Add regression test for 9.4: save a new remote API key via `PUT /api/models/chat` → the next chat request uses the new key without an application restart; same for switching embedding/translator providers in remote mode.
+- [x] 9.1 Map `402 RESOURCE_EXHAUSTED` / prepayment / billing errors in `chat_with_agent_endpoint` (`backend/src/main.py`) to an explicit HTTP 402 with actionable detail (top up prepay credits, enable billing, or use a key from a Free Tier project — ai.studio/projects); extend the existing 429/404/401 classification (already at `main.py:606-623`).
+- [x] 9.1a Make error classification role/provider-aware instead of substring-based: an Ollama `RuntimeError('… (HTTP 404) …')` for a missing pulled model must yield "model not installed — `ollama pull <name>`", never the Google "Model not found — use gemini-2.0-flash" hint (reproduced failure: semantic search with missing `nomic-embed-text` returned the wrong Google advice).
+- [x] 9.1b Extend the classification to pipeline model-call paths (vision/OCR/embedding/translator task failures) so processing failures show the same provider-matched guidance instead of raw exception text.
+- [x] 9.2 Localize known provider-error statuses (402/429/401/404) in the chat UI via i18next keys (EN/RU/ES); fall back to backend `detail` for unknown statuses (`apiFetch` already surfaces it, `client.ts:16-19`).
+- [x] 9.3 Add tests: backend mapping 402 → HTTP 402 with billing detail (reproduce with the google.genai ClientError shape from the real log); frontend shows localized 402 message instead of "API error 500".
+- [x] 9.4 Fix `PUT /api/models/{role}` (`main.py:727-807`, D21): reset the cached model instance for the saved role on **every** successful save, remote mode included (currently `reset_model`/warmup runs only under `if request.mode == "local"` — reproduced: a new Gemini key kept returning 402 until full app restart); preserve the local-mode eager loading and the embedding dimension VSS rebuild.
+- [x] 9.5 Add regression test for 9.4: save a new remote API key via `PUT /api/models/chat` → the next chat request uses the new key without an application restart; same for switching embedding/translator providers in remote mode.
 
 ## 10. Verification
 
