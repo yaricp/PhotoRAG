@@ -13,7 +13,9 @@ def test_billing_error_maps_to_402_with_actionable_detail():
     assert exc.status_code == 402
     assert exc.detail["code"] == "BILLING_REQUIRED"
     assert "billing" in exc.detail["message"].lower() or "top up" in exc.detail["message"].lower()
-    assert "free tier" in exc.detail["message"].lower() or "new project" in exc.detail["message"].lower()
+    assert "free tier" in exc.detail["message"].lower()
+    assert "eligible for the gemini api free tier" in exc.detail["message"].lower()
+    assert "new project" not in exc.detail["message"].lower()
 
 
 def test_google_client_error_shape_uses_numeric_status_and_resource_code():

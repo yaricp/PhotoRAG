@@ -53,10 +53,23 @@ describe('App', () => {
     it('syncs i18n language from saved settings on mount', async () => {
         server.use(
             http.get('http://localhost:8000/api/settings/', () =>
-                HttpResponse.json({ default_language: 'ru', default_folder: '' })
+                HttpResponse.json({ default_language: 'ru', default_folder: '', onboarding_completed: 'true' })
             )
         )
         render(<MemoryRouter><App /></MemoryRouter>)
         await waitFor(() => expect(i18n.language).toBe('ru'))
+    })
+
+    it('starts first-run onboarding when the completion setting is unset', async () => {
+        server.use(
+            http.get('http://localhost:8000/api/settings/', () =>
+                HttpResponse.json({ default_language: 'en' })
+            ),
+            http.get('http://localhost:8000/api/models/', () => HttpResponse.json([])),
+        )
+        render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>)
+
+        expect(await screen.findByText(/vision or tagging model with a configured provider/i)).toBeInTheDocument()
+        expect(screen.getByTestId('first-run-onboarding')).toBeInTheDocument()
     })
 })

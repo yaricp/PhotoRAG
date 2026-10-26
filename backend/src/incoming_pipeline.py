@@ -236,23 +236,6 @@ async def start_pipeline(photo_id: int, folder_scanner_id: int = None, *, run_id
             _log_phase_results(photo_id, phase, results)
     outcome = finalize_pipeline_run(run_id)
 
-    # ------------------------------------------------------------------
-    # Update folder scanner progress
-    # ------------------------------------------------------------------
-    if folder_scanner_id is not None:
-        from src.db.database import SessionLocal
-        from src.db_service import update_folder_scanner_progress
-
-        db = SessionLocal()
-        try:
-            update_folder_scanner_progress(db, folder_scanner_id)
-            db.commit()
-        except Exception as exc:
-            logger.error(f"[pipeline] Failed to update folder scanner {folder_scanner_id}: {exc}")
-            db.rollback()
-        finally:
-            db.close()
-
     logger.info(f"[pipeline] photo={photo_id} run={run_id} outcome={outcome}")
 
 

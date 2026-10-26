@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ModelsPage } from '@/pages/ModelsPage'
 import { server } from '@/test/server'
-import { getModelSuggestions } from '@/utils/modelProviderOptions'
+import { getModelSuggestions, providerRequiresApiKey } from '@/utils/modelProviderOptions'
 
 vi.mock('@/api/base', () => ({ getBaseUrl: async () => 'http://localhost:8000' }))
 
@@ -71,5 +71,18 @@ describe('packaged provider options', () => {
         for (const type of ['vision', 'ocr', 'clip'] as const) {
             expect(getModelSuggestions('ollama', type)[0]).toBe('qwen3-vl:2b-instruct')
         }
+    })
+
+    it.each([
+        ['openai', true],
+        ['anthropic', true],
+        ['google_genai', true],
+        ['deepl', true],
+        ['ollama', false],
+        ['libretranslate', false],
+        [undefined, true],
+        ['future-provider', true],
+    ] as const)('requires a key for %s: %s', (provider, expected) => {
+        expect(providerRequiresApiKey(provider)).toBe(expected)
     })
 })

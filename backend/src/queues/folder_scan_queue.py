@@ -6,14 +6,13 @@ from loguru import logger
 
 from src.db.database import SessionLocal
 from src.db_service import (
+    begin_folder_scanner,
     check_photo_hash_exists,
     create_photo_record,
-    delete_folder_scanner,
-    get_or_create_folder_scanner,
     record_exact_duplicate,
+    set_folder_scanner_total_steps,
     update_folder_scanner_progress,
 )
-from src.models import FolderScanner
 from src.utils import check_if_file_is_image, generate_file_hash
 
 folder_scan_queue = SqliteHuey(
@@ -34,24 +33,36 @@ def start_folder_scanner_task(path: str) -> bool:
         logger.error(f"[folder_scan] Path does not exist: {path}")
         return False
 
+    db = SessionLocal()
+    try:
+        folder_scanner = begin_folder_scanner(db, path)
+        scanner_id = folder_scanner.id
+    finally:
+        db.close()
+
     # ── Pass 1: collect image files ────────────────────────────────────────
     image_paths = []
-    for root, _, files in os.walk(path):
-        for file in files:
-            fp = os.path.join(root, file)
-            if check_if_file_is_image(fp):
-                image_paths.append(fp)
+    try:
+        for root, _, files in os.walk(path):
+            for file in files:
+                fp = os.path.join(root, file)
+                if check_if_file_is_image(fp):
+                    image_paths.append(fp)
+    except Exception as exc:
+        logger.error(f"[folder_scan] Could not enumerate '{path}': {exc}")
+        db = SessionLocal()
+        try:
+            set_folder_scanner_total_steps(db, scanner_id, 0)
+        finally:
+            db.close()
+        return False
 
-    total_steps = len(image_paths) * 3
-    logger.info(f"[folder_scan] '{path}': {len(image_paths)} images, {total_steps} steps")
+    total_steps = len(image_paths)
+    logger.info(f"[folder_scan] '{path}': {total_steps} images to admit")
 
     db = SessionLocal()
     try:
-        folder_scanner = get_or_create_folder_scanner(db, path, total_steps)
-        db.commit()
-        db.refresh(folder_scanner)
-        scanner_id = folder_scanner.id
-        logger.info(f"[folder_scan] scanner_id={scanner_id}")
+        set_folder_scanner_total_steps(db, scanner_id, total_steps)
     finally:
         db.close()
 
@@ -60,6 +71,7 @@ def start_folder_scanner_task(path: str) -> bool:
 
     for file_path in image_paths:
         logger.info(f"[folder_scan] Processing: {file_path}")
+        queue_after_registration = False
         try:
             file_hash = generate_file_hash(file_path)
             stat = os.stat(file_path)
@@ -71,13 +83,13 @@ def start_folder_scanner_task(path: str) -> bool:
                 if existing:
                     logger.info(f"[folder_scan] Exact duplicate: {file_path}")
                     record_exact_duplicate(db, existing.id, file_path)
-                    update_folder_scanner_progress(db, scanner_id)
                     db.commit()
                     continue
 
                 photo = create_photo_record(db, file_hash, file_path, file_created_at)
                 db.commit()
                 new_photo_ids.append(photo.id)
+                queue_after_registration = True
                 logger.info(f"[folder_scan] Registered photo_id={photo.id}: {file_path}")
             except Exception as exc:
                 logger.error(f"[folder_scan] DB error for {file_path}: {exc}")
@@ -87,6 +99,13 @@ def start_folder_scanner_task(path: str) -> bool:
 
         except Exception as exc:
             logger.error(f"[folder_scan] Error processing {file_path}: {exc}")
+        finally:
+            if not queue_after_registration:
+                db = SessionLocal()
+                try:
+                    update_folder_scanner_progress(db, scanner_id)
+                finally:
+                    db.close()
 
     if not new_photo_ids:
         logger.info("[folder_scan] No new photos to process.")
@@ -98,21 +117,10 @@ def start_folder_scanner_task(path: str) -> bool:
 
     for photo_id in new_photo_ids:
         enqueue_photo_run(photo_id, "scanner", scanner_id)
+        db = SessionLocal()
+        try:
+            update_folder_scanner_progress(db, scanner_id)
+        finally:
+            db.close()
     logger.info("[folder_scan] All pipelines queued.")
     return True
-
-
-def start_existing_folder_scanners() -> None:
-    db = SessionLocal()
-    try:
-        folder_scanners = db.query(FolderScanner).all()
-        for fs in folder_scanners:
-            if fs.scanned_steps < fs.total_steps:
-                logger.info(f"[folder_scan] Resuming scanner {fs.id}")
-                start_folder_scanner_task(fs.path)
-            else:
-                logger.info(f"[folder_scan] Scanner {fs.id} done, removing")
-                delete_folder_scanner(db, fs.id)
-        db.commit()
-    finally:
-        db.close()

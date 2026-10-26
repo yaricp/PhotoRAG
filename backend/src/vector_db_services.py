@@ -17,6 +17,7 @@ _DIMENSION_MAP = {
     "text-embedding-3-small": 1536,
     "text-embedding-ada-002": 1536,
     # Google
+    "gemini-embedding-001": 3072,
     "text-embedding-004": 768,
     "text-multilingual-embedding": 768,
     # Nomic

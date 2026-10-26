@@ -10,6 +10,7 @@ import { applyWindowsRemoteModelDefaults, isWindowsAppPlatform } from '@/utils/w
 import { changeProcessingMode, changeProvider, getModelSuggestions, getProviderOptions, isLocalOllamaUrl, providerRequiresApiKey } from '@/utils/modelProviderOptions'
 import { ensureOllamaModel, getOllamaDownloadStates, ollamaDownloadKey, subscribeOllamaDownloads } from '@/utils/ollamaDownloads'
 import { OllamaHelpDialog } from '@/components/ui/OllamaHelpDialog'
+import { GeminiHelpDialog } from '@/components/ui/GeminiHelpDialog'
 import './ModelsPage.css'
 
 type ModelStatusMap = Record<string, string>  // model type → status
@@ -49,6 +50,7 @@ export function ModelsPage() {
     const [saving, setSaving] = useState<Set<string>>(new Set())
     const [savedType, setSavedType] = useState<string | null>(null)
     const [helpOpen, setHelpOpen] = useState(false)
+    const [geminiHelpOpen, setGeminiHelpOpen] = useState(false)
     const [pendingOllama, setPendingOllama] = useState<Record<string, string>>({})
     const [ollamaErrors, setOllamaErrors] = useState<Record<string, string>>({})
     const [ollamaSaved, setOllamaSaved] = useState<Set<string>>(new Set())
@@ -207,6 +209,7 @@ export function ModelsPage() {
             {error && <div className="models-page__error">{error}</div>}
 
             {helpOpen && <OllamaHelpDialog onClose={() => setHelpOpen(false)} />}
+            {geminiHelpOpen && <GeminiHelpDialog onClose={() => setGeminiHelpOpen(false)} />}
 
             <div className="models-page__layout">
 
@@ -381,6 +384,9 @@ export function ModelsPage() {
 
                             {config.mode === 'remote' && (
                                 <div className="model-card__remote">
+                                    {config.type === 'ocr' && !(config.model_provider === 'ollama' && isLocalOllamaUrl(config.url)) && (
+                                        <p className="model-field__warning" role="alert">{t('models.remoteOcrWarning')}</p>
+                                    )}
                                     <div className="model-field">
                                         <label className="model-field__label">
                                             {config.model_provider === 'ollama'
@@ -397,15 +403,28 @@ export function ModelsPage() {
                                     </div>
                                     {providerRequiresApiKey(config.model_provider) && (
                                         <div className="model-field">
-                                            <label className="model-field__label">{t('wizard.stepModelConfig.apiKey')}</label>
+                                            <label className="model-field__label" htmlFor={`model-${config.type}-api-key`}>{t('wizard.stepModelConfig.apiKeyRequired')}</label>
                                             <input
+                                                id={`model-${config.type}-api-key`}
                                                 className="model-field__input"
                                                 type="password"
                                                 disabled={busy}
                                                 value={config.api_key || ''}
                                                 onChange={e => handleChange(config.type, 'api_key', e.target.value)}
-                                                placeholder="sk-…"
+                                                placeholder={config.model_provider === 'google_genai' ? t('wizard.stepModelConfig.geminiApiKeyPlaceholder') : 'sk-…'}
                                             />
+                                            {config.model_provider === 'google_genai' && !config.api_key?.trim() && (
+                                                <p className="model-field__hint">
+                                                    <button
+                                                        type="button"
+                                                        className="help-article__link help-article__link-button"
+                                                        disabled={busy}
+                                                        onClick={() => setGeminiHelpOpen(true)}
+                                                    >
+                                                        {t('wizard.stepModelConfig.geminiHelpLink')}
+                                                    </button>
+                                                </p>
+                                            )}
                                         </div>
                                     )}
                                 </div>

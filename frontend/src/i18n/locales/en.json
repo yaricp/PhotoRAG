@@ -221,7 +221,8 @@
     "uninstallDesc": "Removes PhotoRAG, its database, settings, and PhotoRAG-managed model files. Separately installed Ollama and its models are not removed. Your original photos are not affected.",
     "uninstalling": "Uninstalling…",
     "retranslating": "Re-translating photos…",
-    "retranslateSuccess": "Translation started. See Processing page for progress."
+    "retranslateSuccess": "Translation started. See Processing page for progress.",
+    "showTourAgain": "Show the tour again"
   },
   "languages": {
     "en": "English",
@@ -232,6 +233,10 @@
     "steps": {
       "language": "Language",
       "welcome": "Welcome",
+      "questions": "Your preferences",
+      "hardware": "Computer check",
+      "preset": "AI setup",
+      "folders": "Folders",
       "install-deps": "Dependencies",
       "init-db": "Database",
       "model-config": "AI Models",
@@ -250,6 +255,155 @@
       "initDb": "Initialise the database",
       "downloadModels": "Download AI models of your choice",
       "getStarted": "Get Started"
+    },
+    "presetQuestions": {
+      "title": "How should PhotoRAG handle your photo data?",
+      "subtitle": "Your answers help choose a starting setup. You can change models and providers later.",
+      "privacyTitle": "Where may PhotoRAG process your data?",
+      "privacy": {
+        "local": "Keep all processing on this computer",
+        "derivedText": "Keep photos local; allow selected text to use cloud services",
+        "cloud": "Allow selected photos and text to use cloud services"
+      },
+      "providersTitle": "Which provider API keys do you already have?",
+      "providersHint": "This only guides the recommendation. You can add or change keys later.",
+      "providers": {
+        "openai": "OpenAI",
+        "google": "Google Gemini",
+        "anthropic": "Anthropic",
+        "deepl": "DeepL",
+        "none": "None — I don't have a provider API key",
+        "later": "I'll decide later"
+      },
+      "purposeTitle": "What will you use PhotoRAG for?",
+      "purpose": {
+        "personal": "Personal photo library",
+        "documents": "Photos of documents and text",
+        "work": "Work or business",
+        "mixed": "A mix of personal and work use"
+      },
+      "back": "Back",
+      "continue": "Continue"
+    },
+    "hardware": {
+      "title": "Check what we detected",
+      "subtitle": "PhotoRAG checks basic system information on this computer to suggest a suitable setup.",
+      "detecting": "Checking this computer…",
+      "platformLabel": "Operating system",
+      "platform": {
+        "darwin": "macOS",
+        "win32": "Windows",
+        "linux": "Linux",
+        "unknown": "Unknown system"
+      },
+      "memory": "System memory",
+      "graphics": "Graphics processor",
+      "ollama": "Local Ollama",
+      "ollamaDetected": "Available ({{count}} models found)",
+      "ollamaNotDetected": "Not detected",
+      "notDetected": "Not detected",
+      "unknown": "Could not detect",
+      "confirmHint": "If anything looks wrong, retry the check. You don't need to type hardware details.",
+      "lowRamLocalNotice": "This computer has less memory than recommended for built-in local models. You can connect to a local Ollama server on a computer with more memory to keep processing out of cloud services.",
+      "learnOllama": "Read about dedicated Ollama servers",
+      "error": "Couldn't check this computer. Retry to try again.",
+      "retry": "Retry detection",
+      "confirm": "Confirm hardware",
+      "back": "Back"
+    },
+    "presetSelection": {
+      "title": "Recommended setup",
+      "subtitle": "Based on your privacy choice, available provider keys and this computer.",
+      "recommendation": "Recommended for you",
+      "compare": "Compare all setups",
+      "choose": "Choose {{name}}",
+      "back": "Back",
+      "unavailable": "Not suitable for this computer",
+      "ollamaRequired": "Ollama must be installed and running for this option.",
+      "ramRequired": "This option is recommended with at least {{ram}} GB of memory.",
+      "cloudChoiceNote": "No setup fully matches these preferences. Compare the choices below; cloud options send selected photo data to the provider.",
+      "windowsLocalNotice": "The Windows build does not include built-in local models. Install Ollama for local processing, or choose a clearly labeled cloud setup below.",
+      "installOllama": "Install Ollama",
+      "hybridOllamaRequired": "On Windows this hybrid setup needs Ollama for its local photo-processing roles.",
+      "hybridChatTitle": "Where should the chat model run?",
+      "hybridChatLocal": "Keep the chat model on this computer",
+      "hybridChatCloud": "Use the selected cloud provider for chat",
+      "geminiFreeDataWarning": "On Google's free tier, submitted content may be used to improve Google's products. The paid tier excludes this use. Check the project's tier before sending content.",
+      "guidance": {
+        "install-ollama": "The Windows build does not include built-in local models. Install Ollama to keep processing local, then return to choose a local setup.",
+        "remote-ollama-server": "This computer has less memory than recommended for local models. You can use a local Ollama server with more memory, or review other choices below.",
+        "unknown-ram": "We couldn't confirm this computer's memory, so we can't assess whether local models are a good fit. Compare the choices below.",
+        "no-match": "No setup fully matches these preferences. Compare the choices below and review where each one processes data."
+      },
+      "placement": {
+        "local": "Built-in local processing. Selected photos and text stay on this computer.",
+        "ollama": "Local through Ollama. Data stays on this computer when Ollama runs here.",
+        "hybrid": "Hybrid: photo analysis stays local; selected derived text can be sent to a cloud provider.",
+        "cloud": "Cloud processing. Selected photos and text are sent to the provider."
+      }
+    },
+    "presets": {
+      "localBuiltIn": {
+        "title": "Built-in local models",
+        "description": "Run supported AI tasks on this computer with PhotoRAG's built-in runtime. No provider API key is needed."
+      },
+      "localOllama": {
+        "title": "Local models through Ollama",
+        "description": "Use Ollama on this computer for local processing. Install Ollama separately if it is not already available."
+      },
+      "hybrid": {
+        "title": "Local photos with cloud text services",
+        "description": "Keep photo analysis local and use a selected cloud provider for supported text tasks."
+      },
+      "geminiFree": {
+        "title": "Google Gemini cloud",
+        "description": "Use Google's Gemini API free tier: token charges are $0 while your project and model stay within Google's limits. Limits vary; large archives may process slowly."
+      },
+      "openaiPaid": {
+        "title": "OpenAI cloud",
+        "description": "Use OpenAI's cloud services for supported tasks. Provider account terms and charges may apply."
+      }
+    },
+    "folderWorkflow": {
+      "title": "Choose your folder workflow",
+      "subtitle": "Choose how PhotoRAG should find photos. You can change these folders later.",
+      "question": "What would you like PhotoRAG to do?",
+      "options": {
+        "watch": {
+          "title": "Watch a folder for new photos",
+          "description": "New arrivals are moved from the source to the destination and processed automatically. Existing files in the source are ignored."
+        },
+        "scan": {
+          "title": "Process an existing folder once",
+          "description": "Photos in this folder and its subfolders are processed in place. Files are not moved."
+        },
+        "both": {
+          "title": "Watch one folder and scan an existing folder",
+          "description": "New arrivals in one folder are moved to a destination; an existing folder is also scanned in place, including subfolders. Existing files in the watched folder are ignored."
+        },
+        "later": {
+          "title": "Decide later",
+          "description": "No folder choices are saved. You can add folders from the Folders page later."
+        }
+      },
+      "sourceTitle": "Source folder {{number}} to watch",
+      "sourceHint": "Only new photos arriving here are moved and processed.",
+      "destinationTitle": "Destination for new photos {{number}}",
+      "destinationHint": "PhotoRAG moves new photos here before processing them.",
+      "scanTitle": "Existing folder {{number}} to process",
+      "scanHint": "This folder and its subfolders are processed in place without moving photos.",
+      "chooseSource": "Choose source folder {{number}}",
+      "chooseDestination": "Choose destination folder {{number}}",
+      "chooseScan": "Choose folder to scan {{number}}",
+      "addWatchFolder": "Add another watch folder",
+      "duplicateSource": "Choose a different source folder for each watcher.",
+      "removeWatchFolder": "Remove watch folder {{number}}",
+      "addScanFolder": "Add another scan folder",
+      "removeScanFolder": "Remove scan folder {{number}}",
+      "back": "Back",
+      "continue": "Continue",
+      "saving": "Saving…",
+      "saveError": "Folder choices could not be saved. Check that the database is ready and try again."
     },
     "stepInstallDeps": {
       "title": "Install Dependencies",
@@ -302,6 +456,32 @@
       "provider": "Provider",
       "autoDetect": "— auto-detect —",
       "apiKey": "API key",
+      "apiKeyRequired": "API key (required)",
+      "geminiApiKeyPlaceholder": "Paste your AI Studio key",
+      "geminiPanelTitle": "Google Gemini API key",
+      "geminiPanelDescription": "One key is shared across the Google Gemini roles in this setup. You can leave it blank and configure these roles later.",
+      "geminiKeysDiffer": "These Google roles currently use different keys. Editing this field will replace them with one shared key.",
+      "geminiCheckKeyDisclosure": "Checking sends one tiny text-only request to Google. Your project's pricing and terms still apply.",
+      "geminiHelpLink": "How to get a Google Gemini API key",
+      "geminiHelpTitle": "Get a Google Gemini API key",
+      "geminiHelpStep1": "Open AI Studio API keys and sign in.",
+      "geminiHelpStep2": "Select, create, or import a Google Cloud project. Quotas, billing, and free-tier eligibility depend on the project and model; review their status and limits in AI Studio.",
+      "geminiHelpStep3": "Choose Create API key for that project. Organization permissions or key restrictions may affect access.",
+      "geminiHelpStep4": "Copy the key and paste it below. Treat it like a password; do not share it or publish it.",
+      "geminiHelpExistingKey": "Already have a Gemini-compatible key? Paste it here. There is no required prefix or length. Its project controls permissions, billing, and quota. If it fails, check the key restrictions and project access in AI Studio.",
+      "geminiHelpWorkspace": "With a managed Google Workspace account, organization policy may limit project or key creation. Ask your administrator to check the required project permissions.",
+      "geminiHelpOpenAiStudio": "Open AI Studio API keys",
+      "geminiCheckKey": "Check key",
+      "geminiCheckingKey": "Checking key…",
+      "geminiKeyValid": "Google accepted the test request. Project tier, prices, and limits vary; review them in AI Studio.",
+      "geminiKeyPaymentRequired": "This project requires billing or prepaid credits. Review its billing status in AI Studio; a successful key check does not mean the project has free-tier access.",
+      "geminiKeyRateLimited": "Google received the request, but a rate limit or quota blocked it. Check the active project's model limits in AI Studio and try again later.",
+      "geminiKeyUnauthorized": "Google rejected this key. Check that it is current and allowed to access the Gemini API.",
+      "geminiKeyForbidden": "This key or project does not have permission to use the Gemini API. Check key restrictions, project access, and organization policy.",
+      "geminiKeyRequestFailed": "Google could not complete the test request. Check the model and project access, then try again.",
+      "geminiKeyNetworkError": "Could not reach Google to check this key. Check your internet connection and try again.",
+      "geminiKeyNotConfigured": "This Google Gemini role is not configured until you add a key. You can continue and add it later on the Models page.",
+      "geminiHelpClose": "Close key instructions",
       "baseUrl": "API base URL (optional)",
       "ollamaUrl": "Ollama server URL",
       "ollamaHint": "Choose a model from the suggestions or enter its name. PhotoRAG downloads it through local Ollama when you continue or save.",
@@ -322,13 +502,72 @@
       "windowsRemoteOnlyNotice": "Built-in local models are not available in this Windows build. Local models are available through a separately installed Ollama app.",
       "ollamaMode": "Local via Ollama",
       "ollamaModelRequired": "Choose an Ollama model before continuing.",
-      "ollamaRemoteHint": "Automatic downloads are available for an Ollama server on this computer. This custom URL sends requests to the configured server; manage its models there."
+      "ollamaRemoteHint": "Automatic downloads are available for an Ollama server on this computer. This custom URL sends requests to the configured server; manage its models there.",
+      "nllbLicenseNotice": "NLLB-200 is licensed under CC BY-NC 4.0 and is limited to non-commercial use. Choose another translator for commercial use.",
+      "nllbManualChoice": "No suggested replacement is available. You can still edit this model configuration manually.",
+      "useCloudProvider": "Use {{provider}}",
+      "useLocalOllama": "Use local Ollama",
+      "egressWarningTitle": "Review what may leave this computer",
+      "egressWarningIntro": "Cloud text services may receive the following information:",
+      "egressSceneDescriptions": "Scene descriptions",
+      "egressTags": "Tags",
+      "egressOcrText": "Verbatim OCR document text",
+      "egressCaptureDates": "Capture dates",
+      "egressGpsCoordinates": "GPS coordinates",
+      "egressFilePaths": "File paths",
+      "photoPixelsStayLocal": "Photo pixels stay on this computer for the selected image-processing roles.",
+      "remoteOcrImageNotice": "Remote OCR sends the document image to the selected provider; photo pixels for roles left local stay on this computer.",
+      "remotePhotoImageNotice": "Remote image-processing roles send selected photos to their configured provider; photos for roles left local stay on this computer.",
+      "egressAcknowledgement": "I understand that the listed text and metadata may be sent to cloud services."
     },
     "stepDone": {
       "title": "Setup Complete!",
-      "subtitle": "PhotoRAG is ready. Click Launch to open your photo library.",
+      "subtitle": "PhotoRAG is ready. Launch the app to begin.",
+      "folders": "Chosen folders will start processing automatically.",
+      "processing": "Follow progress on the Processing tab. You can manage processing there whenever you need.",
+      "gallery": "Finished results will appear in the Gallery.",
       "launchButton": "Launch",
       "launching": "Launching…"
+    }
+  },
+  "onboarding": {
+    "previewEyebrow": "Your first run",
+    "previewTitle": "See your photos come to life",
+    "previewBody": "This is the Processing tab. It shows live progress, and you can control processing here whenever you need. This preview demonstrates PhotoRAG working on your photos.",
+    "skipPreview": "Go to the Gallery",
+    "noModelsTitle": "Set up a photo model",
+    "noModelsBody": "A vision or tagging model with a configured provider is needed to process photos. Set one up on the Models page, then continue to your Gallery.",
+    "modelsLink": "Open Models page",
+    "continueGallery": "Continue to Gallery",
+    "galleryEyebrow": "Your results",
+    "galleryTitle": "Photos appear in the Gallery",
+    "galleryBody": "Photos show up here as processing completes. You can return to the Processing tab to follow the work.",
+    "continueTour": "Continue to tour",
+    "skipTour": "Skip tour",
+    "tourProgress": "Feature {{current}} of {{total}}",
+    "previous": "Back",
+    "pause": "Pause",
+    "resume": "Resume",
+    "next": "Next",
+    "finishTour": "Finish tour",
+    "saveError": "Could not save onboarding progress. Please try again.",
+    "tour": {
+      "semanticSearch": {
+        "title": "Find photos by meaning",
+        "body": "Describe a scene, object, or moment in your own words to find matching photos."
+      },
+      "agentChat": {
+        "title": "Ask the photo assistant",
+        "body": "Use chat to ask questions about your library and request help with photo tasks."
+      },
+      "duplicates": {
+        "title": "Review duplicate photos",
+        "body": "Find exact and similar images, then decide which copies to keep."
+      },
+      "foldersProcessing": {
+        "title": "Manage folders and processing",
+        "body": "Choose watched folders, review one-time scans, and follow or control work on the Processing tab."
+      }
     }
   },
   "pipelineWarning": {
@@ -336,13 +575,17 @@
     "missingAction": "Configure them in Settings → Models.",
     "unavailableTitle": "Configured models are temporarily unavailable:",
     "unavailableAction": "Check the model or server in Settings → Models.",
+    "ollamaUnavailableTitle": "Ollama model for {{role}} is not installed: {{model}}.",
+    "ollamaUnavailableAction": "Install it from Ollama Models, or run: ollama pull {{model}}.",
+    "ollamaModelsLink": "Open Ollama Models",
     "dismiss": "Dismiss warning",
     "models": {
       "vision": "Vision (image description)",
       "clip": "CLIP (tagging)",
       "ocr": "OCR (text extraction)",
       "embedding": "Embedding (semantic search)",
-      "translator": "Translation"
+      "translator": "Translation",
+      "chat": "Chat (AI agent)"
     }
   },
   "common": {
@@ -454,6 +697,7 @@
     "errorSaving": "Failed to save model configurations",
     "provider": "Provider",
     "apiKey": "API key",
+    "remoteOcrWarning": "Remote OCR may send personal information and the verbatim text from photographed documents to the configured remote service, which may be a third-party provider.",
     "baseUrl": "Base URL",
     "modelName": "Model name",
     "configSaved": "Configuration saved",
@@ -609,7 +853,7 @@
       "local-ollama": {
         "title": "Local Models via Ollama",
         "intro": "Run local AI models through the separately installed Ollama app. PhotoRAG can download selected models and manage them for you.",
-        "body": "Ollama is a separate application; it is not bundled with PhotoRAG. [Install Ollama](https://ollama.com/download), then choose Local via Ollama on the Models page, select or enter a model for a function, and save. For a local server at http://localhost:11434, PhotoRAG checks whether the model is installed and pulls it only if it is missing. Download progress appears inline on that model card; there is no blocking download dialog, and you can continue configuring other functions. No command line or API key is needed for this workflow.\n\nThe Ollama Models page in PhotoRAG page lists installed models, their sizes, the model storage location, and free disk space. It can also download a model by name, delete an individual model, or delete all Ollama models. Ollama's model store is shared with other applications, so deleting a model here also removes it for those apps. Uninstalling PhotoRAG does not remove the separately installed Ollama app or its models.\n\nPhotoRAG sets an effective context size for each Ollama model based on its supported limit and available host-memory information; the setting and reason appear on the Models page. When a local Ollama model is configured for photo processing, PhotoRAG runs one photo pipeline at a time and queues the remaining photos. This prevents PhotoRAG from sending multiple photo pipelines to the local model at once.\n\nFor a custom Ollama URL, PhotoRAG sends requests to that server and does not download models there automatically; install and manage models on the server itself. The optional terminal commands below show how to manage Ollama manually.",
+        "body": "Ollama is a separate application; it is not bundled with PhotoRAG. [Install Ollama](https://ollama.com/download), then choose Local via Ollama on the Models page, select or enter a model for a function, and save. For a local server at http://localhost:11434, PhotoRAG checks whether the model is installed and pulls it only if it is missing. Download progress appears inline on that model card; there is no blocking download dialog, and you can continue configuring other functions. No command line or API key is needed for this workflow.\n\nThe Ollama Models page in PhotoRAG lists installed models, their sizes, the model storage location, and free disk space. It can also download a model by name, delete an individual model, or delete all Ollama models. Ollama's model store is shared with other applications, so deleting a model here also removes it for those apps. Uninstalling PhotoRAG does not remove the separately installed Ollama app or its models.\n\nPhotoRAG sets an effective context size for each Ollama model based on its supported limit and available host-memory information; the setting and reason appear on the Models page. When a local Ollama model is configured for photo processing, PhotoRAG runs one photo pipeline at a time and queues the remaining photos. This prevents PhotoRAG from sending multiple photo pipelines to the local model at once.\n\nFor a custom Ollama URL, enter the server address on the Models page. PhotoRAG sends requests to that server but does not install or download models there; install and manage models directly on the server. This works well with a personal cloud or home server that has more memory: leave Ollama running there and connect from PhotoRAG using its reachable Ollama URL.\n\nRoadmap: we plan to add in-app deployment automation for a designated server over SSH. It may ask for the server address and credentials for an account allowed to install and configure software. This is planned only; this version does not ask for, store, or transmit SSH credentials. The optional terminal commands below show how to manage Ollama manually.",
         "examples": "For example, select qwen3-vl:2b-instruct for photo descriptions and chat, and nomic-embed-text for semantic search. Saving starts a check; PhotoRAG downloads only models that are not already installed. You can also run the optional terminal commands below to manage models yourself."
       },
       "prompts": {

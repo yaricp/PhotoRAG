@@ -32,7 +32,7 @@ When a cloud provider rejects a request because of billing, quota, authenticatio
 #### Scenario: Google project prepayment credits are depleted
 
 - **WHEN** a Google Gemini request fails with `402 RESOURCE_EXHAUSTED` because the API key's project has no prepayment credits
-- **THEN** the chat interface shows a message explaining that the Google project's billing or credits must be topped up, or a key from a Free Tier project used
+- **THEN** the chat interface shows a message explaining that the Google project's billing and tier should be reviewed, including free-tier eligibility and model-specific limits, or billing/credits enabled as needed
 - **AND** a raw HTTP 500 with a traceback is never shown to the user
 
 #### Scenario: Quota or rate limit exceeded

@@ -5,6 +5,7 @@ import { join } from 'path'
 import { spawn } from 'child_process'
 import { locatePython, locateBackend, startBackend, logToFile, getBackendSetupIssue } from './backend'
 import { cancelOllamaPulls, deleteOllamaModel, getOllamaInventory, listOllamaModels, pullOllamaModel } from './ollama'
+import { detectSetupHardware } from './setup-hardware'
 
 // Mutable so setup:complete can update it after starting the backend.
 let currentPort = 0
@@ -49,6 +50,46 @@ export function registerIpcHandlers(port: number): void {
     // Check whether first-run setup wizard is needed.
     ipcMain.handle('setup:check-needed', () => {
         return { needed: getBackendSetupIssue() !== null }
+    })
+
+    ipcMain.handle('setup:get-hardware', () => detectSetupHardware())
+
+    // Validate a Gemini key with a small text-only request before the backend
+    // exists. Keep the credential in a header and never log or return it.
+    ipcMain.handle('setup:validate-gemini-key', async (_, payload: unknown) => {
+        const apiKey = payload && typeof payload === 'object' && 'apiKey' in payload
+            ? (payload as { apiKey?: unknown }).apiKey
+            : undefined
+        if (typeof apiKey !== 'string' || !apiKey.trim()) throw new Error('API key is required')
+        const key = apiKey.trim()
+        if (key.length > 4096) throw new Error('API key is too long')
+
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), 12000)
+        try {
+            const response = await fetch(
+                'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: 'Reply with OK.' }] }],
+                        generationConfig: { maxOutputTokens: 8 },
+                    }),
+                    signal: controller.signal,
+                },
+            )
+            if (response.ok) return { status: 'valid' as const }
+            if (response.status === 402) return { status: 'payment_required' as const }
+            if (response.status === 429) return { status: 'rate_limited' as const }
+            if (response.status === 401) return { status: 'unauthorized' as const }
+            if (response.status === 403) return { status: 'forbidden' as const }
+            return { status: 'request_failed' as const }
+        } catch {
+            return { status: 'network_error' as const }
+        } finally {
+            clearTimeout(timeout)
+        }
     })
 
     // Install Python deps into userData/venv and stream progress back.
@@ -176,6 +217,52 @@ export function registerIpcHandlers(port: number): void {
                 APP_DATA_DIR: userData,
                 QUEUE_DB_DIR: userData,
                 HUGGINGFACE_HUB_CACHE: join(userData, '.hf_cache'),
+            },
+        })
+    })
+
+    // Persist folder selections before the backend starts. Watchers are rows
+    // the existing lifespan startup can activate; scans stay staged until the
+    // scan queue calculates their progress totals.
+    ipcMain.handle('setup:save-folders', async (_, payload: unknown) => {
+        if (!payload || typeof payload !== 'object') throw new Error('Invalid folder choices')
+        const choices = payload as { watchers?: unknown; scans?: unknown }
+        if (!Array.isArray(choices.watchers) || !Array.isArray(choices.scans)) {
+            throw new Error('Invalid folder choices')
+        }
+        const watchers = choices.watchers.map((watcher: unknown) => {
+            if (!watcher || typeof watcher !== 'object') throw new Error('Invalid watcher choice')
+            const value = watcher as { path?: unknown; destinationPath?: unknown }
+            if (typeof value.path !== 'string' || !value.path.trim()
+                || typeof value.destinationPath !== 'string' || !value.destinationPath.trim()) {
+                throw new Error('Watcher source and destination paths are required')
+            }
+            return { path: value.path, destination_path: value.destinationPath }
+        })
+        const scans = choices.scans.map((path: unknown) => {
+            if (typeof path !== 'string' || !path.trim()) throw new Error('Scan paths are required')
+            return path
+        })
+        const userData = app.getPath('userData')
+        const venvPath = join(userData, 'venv')
+        const python = venvBin(venvPath, 'python3')
+        const backend = locateBackend()
+        const script = `
+import json, os, sys
+sys.path.insert(0, '.')
+from src.config import Database_Settings
+from src.setup_wizard_storage import persist_wizard_folders
+choices = json.loads(os.environ['WIZARD_FOLDER_CHOICES'])
+persist_wizard_folders(Database_Settings().DATABASE_PATH, choices['watchers'], choices['scans'])
+print('OK')
+`
+        await spawnTracked(python, ['-c', script], {
+            cwd: backend,
+            env: {
+                ...process.env,
+                APP_DATA_DIR: userData,
+                QUEUE_DB_DIR: userData,
+                WIZARD_FOLDER_CHOICES: JSON.stringify({ watchers, scans }),
             },
         })
     })

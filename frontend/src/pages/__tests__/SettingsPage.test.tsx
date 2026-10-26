@@ -73,6 +73,17 @@ describe('SettingsPage', () => {
         await waitFor(() => expect(folderBody).toContain('/new'))
     })
 
+    it('dispatches the replay-tour action without requiring an application restart', () => {
+        const onReplay = vi.fn()
+        window.addEventListener('photorag:replay-onboarding-tour', onReplay)
+        renderPage()
+
+        fireEvent.click(screen.getByRole('button', { name: /show the tour again/i }))
+
+        expect(onReplay).toHaveBeenCalledTimes(1)
+        window.removeEventListener('photorag:replay-onboarding-tour', onReplay)
+    })
+
     it('renders Russian settings labels when language is ru', () => {
         i18n.changeLanguage('ru')
         render(<MemoryRouter><SettingsPage /></MemoryRouter>)

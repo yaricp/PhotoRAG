@@ -195,7 +195,7 @@ export async function addFolderScanner(path: string): Promise<FolderScanner> {
 }
 
 export async function deleteFolderScanner(id: number): Promise<FolderScanner> {
-    return apiFetch<FolderScanner>(`/api/scanners/${id}`, { method: 'DELETE' })
+    return apiFetch<FolderScanner>(`/api/folder_scanners/${id}`, { method: 'DELETE' })
 }
 
 export async function getJob(photoId: number): Promise<Job> {

@@ -223,6 +223,17 @@
     line-height: 1.4;
 }
 
+.model-field__warning {
+    margin: 0;
+    padding: 10px 12px;
+    border-left: 3px solid #e8a832;
+    border-radius: 4px;
+    background: rgba(232, 168, 50, 0.12);
+    color: var(--color-text);
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
 /* ── Remote config block ── */
 .model-card__remote {
     background: var(--color-surface-2);

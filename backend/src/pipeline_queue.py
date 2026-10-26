@@ -4,10 +4,11 @@ import json
 from datetime import datetime
 from urllib.parse import urlparse
 
-from sqlalchemy import text
+from sqlalchemy import or_, text
 
 from src.config import TaskQueue_Settings
 from src.db.database import SessionLocal
+from src.google_quota_retry import google_quota_retry_delay
 from src.models import AIModelConfig, Photo, PipelineQueueEntry, PipelineRun, PipelineTask
 
 ACTIVE = ("queued", "running")
@@ -132,6 +133,8 @@ def enqueue_photo_run(
     retry_task_name=None,
     retry_task_names=None,
     clear_outputs=False,
+    available_at=None,
+    quota_retry_attempts=0,
     return_created=False,
 ):
     """Return the admitted run ID, or the existing active run for duplicate input."""
@@ -157,6 +160,8 @@ def enqueue_photo_run(
                 retry_task_name=retry_task_name,
                 retry_task_names=json.dumps(retry_task_names) if retry_task_names else None,
                 clear_outputs=clear_outputs,
+                available_at=available_at,
+                quota_retry_attempts=quota_retry_attempts,
             )
         )
         run_id = run.id
@@ -222,7 +227,14 @@ def claim_next_run():
         local_busy = (
             bool(running) if current_lane == "local-ollama" else any(lane == "local-ollama" for (lane,) in running)
         )
-        query = db.query(PipelineRun).join(PipelineQueueEntry).filter(PipelineRun.status == "queued")
+        query = (
+            db.query(PipelineRun)
+            .join(PipelineQueueEntry)
+            .filter(PipelineRun.status == "queued")
+            .filter(
+                or_(PipelineQueueEntry.available_at.is_(None), PipelineQueueEntry.available_at <= datetime.utcnow())
+            )
+        )
         if local_busy:
             query = query.filter(PipelineQueueEntry.lane != "local-ollama")
         if sum(lane != "local-ollama" for (lane,) in running) >= max(1, TaskQueue_Settings().MAX_CONCURRENT_PIPELINES):
@@ -306,6 +318,67 @@ def _migrate_queue_entry_columns(bind):
     if "retry_task_names" not in columns:
         with bind.begin() as conn:
             conn.exec_driver_sql("ALTER TABLE pipeline_queue_entries ADD COLUMN retry_task_names TEXT")
+    if "available_at" not in columns:
+        with bind.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE pipeline_queue_entries ADD COLUMN available_at DATETIME")
+    if "quota_retry_attempts" not in columns:
+        with bind.begin() as conn:
+            conn.exec_driver_sql(
+                "ALTER TABLE pipeline_queue_entries ADD COLUMN quota_retry_attempts INTEGER NOT NULL DEFAULT 0"
+            )
+
+
+def schedule_google_quota_retries(run_id):
+    """Re-admit failed Google 429 tasks at the provider's retry window."""
+    from src.incoming_pipeline import get_retry_task_names
+    from src.provider_errors import TASK_ROLE, classify_provider_error
+
+    with SessionLocal() as db:
+        run = db.get(PipelineRun, run_id)
+        entry = db.get(PipelineQueueEntry, run_id)
+        if run is None or entry is None or run.status != "completed-with-errors":
+            return []
+        failed_tasks = db.query(PipelineTask).filter_by(run_id=run_id, status="failed").all()
+        config_types = {TASK_ROLE.get(task.task_name) for task in failed_tasks}
+        configs = (
+            {
+                config.type: config.model_provider
+                for config in db.query(AIModelConfig).filter(AIModelConfig.type.in_(config_types)).all()
+            }
+            if config_types
+            else {}
+        )
+        retry_attempt = entry.quota_retry_attempts or 0
+        photo_id = run.photo_id
+
+    retry_names = set()
+    delays = []
+    for task in failed_tasks:
+        role = TASK_ROLE.get(task.task_name)
+        provider = (configs.get(role) or "").lower()
+        if provider not in {"google_genai", "google"}:
+            continue
+        classified = classify_provider_error(task.error or "", provider)
+        if classified is None or classified.status_code != 429:
+            continue
+        delay = google_quota_retry_delay(task.error or "", retry_attempt)
+        if delay is None:
+            continue
+        delays.append(delay)
+        retry_names.update(get_retry_task_names(task.task_name))
+
+    if not retry_names:
+        return []
+    available_at = datetime.utcnow() + max(delays)
+    retry_id, created = enqueue_photo_run(
+        photo_id,
+        "rate-limit-retry",
+        retry_task_names=sorted(retry_names),
+        available_at=available_at,
+        quota_retry_attempts=retry_attempt + 1,
+        return_created=True,
+    )
+    return [retry_id] if created else []
 
 
 async def execute_claimed_run(run):
@@ -348,6 +421,12 @@ async def execute_claimed_run(run):
             db.commit()
         if isinstance(exc, asyncio.CancelledError):
             raise
+    try:
+        schedule_google_quota_retries(run.id)
+    except Exception:
+        from loguru import logger
+
+        logger.exception(f"[pipeline queue] Could not schedule Google quota retry for run {run.id}")
 
 
 async def run_scheduler():

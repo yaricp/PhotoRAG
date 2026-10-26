@@ -478,6 +478,31 @@ def get_or_create_folder_scanner(db: Session, path: str, total_steps: int):
     return folder_scanner
 
 
+def begin_folder_scanner(db: Session, path: str):
+    """Expose a scan as active before filesystem enumeration begins."""
+    folder_scanner = db.query(FolderScanner).filter_by(path=path).first()
+    if folder_scanner is None:
+        folder_scanner = FolderScanner(path=path, total_steps=-1, scanned_steps=0)
+        db.add(folder_scanner)
+    else:
+        folder_scanner.total_steps = -1
+        folder_scanner.scanned_steps = 0
+    db.commit()
+    db.refresh(folder_scanner)
+    return folder_scanner
+
+
+def set_folder_scanner_total_steps(db: Session, folder_scanner_id: int, total_steps: int):
+    """Set the computed file-admission count after directory enumeration."""
+    folder_scanner = db.query(FolderScanner).filter_by(id=folder_scanner_id).first()
+    if folder_scanner is None:
+        return None
+    folder_scanner.total_steps = max(0, total_steps)
+    folder_scanner.scanned_steps = 0
+    db.commit()
+    return folder_scanner
+
+
 def update_folder_scanner_progress(db: Session, folder_scanner_id: int):
     """Update folder scanner progress"""
     logger.info(f"Updating folder scanner progress for folder scanner {folder_scanner_id}")

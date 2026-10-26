@@ -10,13 +10,16 @@ from loguru import logger
 
 BILLING_DETAIL_GOOGLE = (
     "The AI provider reports depleted prepayment credits or missing billing. "
-    "Top up the prepay balance or enable billing, or create a new API key in a new "
-    "Free Tier project (AI Studio -> Projects -> Create API key)."
+    "Review the project's billing and tier in Google AI Studio. For free-tier use, "
+    "choose a project eligible for the Gemini API free tier and verify its model-specific "
+    "limits there; otherwise enable billing or add credits."
 )
 BILLING_DETAIL_GENERIC = (
     "The AI provider reports missing billing or credits. Check its billing settings and account balance."
 )
-QUOTA_DETAIL = "AI API rate limit or quota exceeded. Wait a moment and retry, or check your plan's limits."
+QUOTA_DETAIL = (
+    "AI API rate limit or quota exceeded. Retry after the suggested wait, or check your project's model limits."
+)
 AUTH_DETAIL = "API key is invalid or missing. Check your settings on the Models page."
 NOT_FOUND_GOOGLE = (
     "Model not found. Check the model name on the Models page - "

@@ -23,8 +23,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     // Setup wizard — invoke channels
     checkSetupNeeded: () => ipcRenderer.invoke('setup:check-needed'),
+    getSetupHardware: () => ipcRenderer.invoke('setup:get-hardware'),
+    validateGeminiApiKey: (apiKey: string) => ipcRenderer.invoke('setup:validate-gemini-key', { apiKey }),
     installDeps: () => ipcRenderer.invoke('setup:install-deps'),
     initDb: () => ipcRenderer.invoke('setup:init-db'),
+    saveSetupFolders: (choices: { watchers: Array<{ path: string; destinationPath: string }>; scans: string[] }) =>
+        ipcRenderer.invoke('setup:save-folders', choices),
     downloadModel: (payload: { modelId: string }) => ipcRenderer.invoke('setup:download-model', payload),
     cancelDownload: () => ipcRenderer.invoke('setup:cancel-download'),
     completeSetup: (payload?: { skippedModels?: string[]; language?: string }) => ipcRenderer.invoke('setup:complete', payload),

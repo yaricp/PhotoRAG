@@ -94,7 +94,7 @@ export const handlers = [
     ),
 
     http.get(`${BASE}/api/settings/`, () =>
-        HttpResponse.json({ default_folder: '', default_language: 'en' })
+        HttpResponse.json({ default_folder: '', default_language: 'en', onboarding_completed: 'true' })
     ),
 
     http.put(`${BASE}/api/settings/:key`, () =>

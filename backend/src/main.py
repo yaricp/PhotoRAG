@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 from contextlib import asynccontextmanager
@@ -64,7 +65,7 @@ from src.db_service import (
 )
 from src.deps import get_db
 from src.graphs.ai_agent import app as agent_app
-from src.models import PhotoDuplicate
+from src.models import AppSetting, PhotoDuplicate
 from src.queues.folder_scan_queue import start_folder_scanner_task
 from src.schemas import (
     AIModelConfigResponse,
@@ -160,6 +161,46 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         watcher_service.start_all(db)
+
+        # Folder scans selected in the setup wizard are staged before the backend
+        # starts. Enqueue them only after existing watchers have been restored.
+        try:
+            pending_scans = get_setting(db, "pending_folder_scans")
+            if pending_scans:
+                try:
+                    payload = json.loads(pending_scans)
+                    scan_paths = payload.get("scans", []) if isinstance(payload, dict) else []
+                    if not isinstance(scan_paths, list):
+                        logger.warning("[startup] Pending folder scans have an invalid format")
+                        scan_paths = []
+                except (TypeError, json.JSONDecodeError):
+                    logger.warning("[startup] Could not parse pending folder scans")
+                    scan_paths = []
+
+                failed_paths = []
+                for path in scan_paths:
+                    if not isinstance(path, str) or not path.strip():
+                        logger.warning("[startup] Skipping invalid pending folder scan path: {!r}", path)
+                        continue
+                    try:
+                        result = start_folder_scanner_task(path)
+                        if result is False:
+                            logger.warning("[startup] Could not enqueue folder scan for {!r}", path)
+                            failed_paths.append(path)
+                    except Exception:
+                        logger.exception("[startup] Could not enqueue folder scan for {!r}", path)
+                        failed_paths.append(path)
+
+                if failed_paths:
+                    set_setting(db, "pending_folder_scans", json.dumps({"scans": failed_paths}))
+                else:
+                    db.query(AppSetting).filter(AppSetting.key == "pending_folder_scans").delete(
+                        synchronize_session=False
+                    )
+                    db.commit()
+        except Exception as exc:
+            db.rollback()
+            logger.warning(f"[startup] Could not enqueue pending folder scans: {exc}")
 
         # Apply installer bootstrap (language choice written by NSIS on Windows)
         try:
@@ -668,7 +709,11 @@ def get_folder_scanners_progress_endpoint(db: Session = Depends(get_db)) -> List
         # if folder.scanned_steps == folder.total_steps:
         #     delete_folder_scanner(db, folder.id)
         #     continue
-        progress = int((folder.scanned_steps / folder.total_steps) * 100)
+        progress = (
+            0
+            if folder.total_steps < 0
+            else (100 if folder.total_steps == 0 else min(100, int((folder.scanned_steps / folder.total_steps) * 100)))
+        )
         logger.info(f"Folder {folder.id} progress: {progress}")
         output.append(FolderScannerProgressSchema(id=folder.id, path=folder.path, progress=progress))
     return output

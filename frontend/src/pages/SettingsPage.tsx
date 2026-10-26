@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { getSettings, updateSetting } from '@/api/client'
+import { REPLAY_TOUR_EVENT } from '@/components/onboarding/FirstRunOnboarding'
 import { getBaseUrl } from '@/api/base'
 import './SettingsPage.css'
 
@@ -148,6 +149,14 @@ export function SettingsPage() {
                 {saveError && <span className="settings-save-error">{saveError}</span>}
                 {appVersion && <span className="settings-version">{t('settings.version', { version: appVersion })}</span>}
             </div>
+
+            <button
+                type="button"
+                className="settings-tour-btn"
+                onClick={() => window.dispatchEvent(new Event(REPLAY_TOUR_EVENT))}
+            >
+                {t('settings.showTourAgain')}
+            </button>
 
             <div className="settings-section">
                 <p className="settings-section__heading">{t('settings.clipVocabulary')}</p>

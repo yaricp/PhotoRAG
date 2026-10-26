@@ -16,6 +16,14 @@ interface ProviderOption {
 
 const ALL_CAPABILITIES: ModelCapability[] = ['chat', 'vision', 'clip', 'ocr', 'translator', 'embedding']
 const VISION_LLM_CAPABILITIES: ModelCapability[] = ['chat', 'vision', 'clip', 'ocr', 'translator']
+const PROVIDER_API_KEY_REQUIREMENTS: Record<string, boolean> = {
+    openai: true,
+    anthropic: true,
+    google_genai: true,
+    deepl: true,
+    ollama: false,
+    libretranslate: false,
+}
 
 export const PACKAGED_PROVIDER_OPTIONS: ProviderOption[] = [
     { value: 'openai', label: 'OpenAI', capabilities: ALL_CAPABILITIES },
@@ -43,12 +51,12 @@ export const MODEL_SUGGESTIONS: Record<string, Partial<Record<ModelCapability, s
         translator: ['claude-3-5-haiku-20241022', 'claude-sonnet-4-5'],
     },
     google_genai: {
-        chat:       ['gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash-latest', 'gemini-1.5-pro-latest'],
-        vision:     ['gemini-2.0-flash', 'gemini-1.5-flash-latest', 'gemini-1.5-pro-latest'],
-        ocr:        ['gemini-2.0-flash', 'gemini-1.5-flash-latest'],
-        clip:       ['gemini-2.0-flash', 'gemini-1.5-flash-latest'],
-        translator: ['gemini-2.0-flash', 'gemini-1.5-flash-latest'],
-        embedding:  ['models/text-embedding-004', 'models/embedding-001'],
+        chat:       ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
+        vision:     ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
+        ocr:        ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
+        clip:       ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
+        translator: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
+        embedding:  ['gemini-embedding-001'],
     },
     ollama: {
         chat:       ['qwen3-vl:2b-instruct', 'gemma3:4b', 'gemma3:12b'],
@@ -107,7 +115,7 @@ export function getModelSuggestions(provider: string, modelType: string): string
 }
 
 export function providerRequiresApiKey(provider: string | undefined): boolean {
-    return provider !== 'ollama'
+    return provider === undefined ? true : PROVIDER_API_KEY_REQUIREMENTS[provider] ?? true
 }
 
 export function isLocalOllamaUrl(value?: string | null): boolean {

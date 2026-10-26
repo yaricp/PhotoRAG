@@ -7,12 +7,10 @@ from src.db.database import SessionLocal
 from src.db_service import (
     check_photo_hash_exists,
     create_photo_record,
-    delete_folder_scanner,
     get_or_create_folder_scanner,
     record_exact_duplicate,
     update_folder_scanner_progress,
 )
-from src.models import FolderScanner
 from src.queues.folder_scan_queue import folder_scan_queue
 from src.utils import check_if_file_is_image, generate_file_hash
 
@@ -76,16 +74,3 @@ def start_folder_scanner_task(path: str) -> bool:
         logger.error(f"Folder '{path}' does not exist")
         db.close()
         return False
-
-
-def start_existing_folder_scanners():
-    db = SessionLocal()
-    folder_scanners = db.query(FolderScanner).all()
-    for folder_scanner in folder_scanners:
-        if folder_scanner.scanned_steps < folder_scanner.total_steps:
-            logger.info(f"Folder scanner with ID {folder_scanner.id} is active")
-            start_folder_scanner_task(folder_scanner.path)
-        else:
-            logger.info(f"Folder scanner with ID {folder_scanner.id} is done")
-            delete_folder_scanner(db, folder_scanner.id)
-    db.close()

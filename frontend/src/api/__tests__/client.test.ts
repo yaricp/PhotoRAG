@@ -119,6 +119,21 @@ describe('api client', () => {
             await addWatcher('/Users/test/NewPhotos', '')
             expect(body.path).toBe('/Users/test/NewPhotos')
         })
+
+        it('deletes a folder scanner through the folder scanners API route', async () => {
+            let requestedPath = ''
+            server.use(
+                http.delete('http://localhost:8000/api/folder_scanners/:id', ({ request }) => {
+                    requestedPath = new URL(request.url).pathname
+                    return HttpResponse.json({ id: 42, path: '/test', progress: 100 })
+                }),
+            )
+            const { deleteFolderScanner } = await import('../client')
+
+            await deleteFolderScanner(42)
+
+            expect(requestedPath).toBe('/api/folder_scanners/42')
+        })
     })
 
     describe('job', () => {

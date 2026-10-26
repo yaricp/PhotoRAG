@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,18 +16,23 @@ def mock_db():
         yield mock
 
 
-def test_search_photos_semantic_success(mock_db):
+@pytest.mark.asyncio
+async def test_search_photos_semantic_success(mock_db):
     mock_session = mock_db.return_value
 
-    mock_photo = MagicMock()
-    mock_photo.id = 1
-    mock_photo.file_path = "test.jpg"
-    mock_photo.description = "A cat"
+    mock_photo = SimpleNamespace(
+        id=1,
+        hash="semantic-photo",
+        file_path="/Users/sensitive-person/Pictures/private/test.jpg",
+        description="A cat",
+    )
 
-    with patch("src.graphs.tools.get_photos_by_vector", return_value=[mock_photo]):
-        result = search_photos_semantic.invoke({"query": "cat", "k": 1})
-        assert "ID: 1" in result
-        assert "Description: A cat" in result
+    with patch("src.graphs.tools.get_photos_by_vector", return_value=[(mock_photo, 0.1)]):
+        result = await search_photos_semantic.ainvoke({"query": "cat", "k": 1})
+        assert '"id":1' in result
+        assert '"description":"A cat"' in result
+        assert '"file_path":"test.jpg"' in result
+        assert "sensitive-person" not in result
 
 
 def test_search_photos_semantic_empty(mock_db):
@@ -55,17 +61,25 @@ def test_get_photo_details_success(mock_db):
 
     mock_photo = MagicMock()
     mock_photo.id = 3
-    mock_photo.file_path = "office.jpg"
+    mock_photo.hash = "photo-hash"
+    mock_photo.file_path = "/Users/sensitive-person/Pictures/private/office.jpg"
     mock_photo.captured_at = "2023-01-01"
     mock_photo.description = "Work"
     mock_photo.ocr_text = "Hello"
     mock_photo.is_doc = True
+    mock_photo.translated_description = None
+    mock_photo.offset_time = None
     mock_photo.camera = MagicMock(make="Canon", model="EOS")
+    mock_photo.camera.serial_number = None
+    mock_photo.geoposition = None
     mock_photo.tags_rel = []
     mock_photo.categories_rel = []
 
     with patch("src.graphs.tools.get_photo_by_id", return_value=mock_photo):
         result = get_photo_details.invoke({"photo_id": 3})
-        assert "ID: 3" in result
-        assert "Camera Make: Canon" in result
-        assert "Is Document: True" in result
+        assert '"id":3' in result
+        assert '"make":"Canon"' in result
+        assert '"is_doc":true' in result
+        assert '"file_path":"office.jpg"' in result
+        assert "sensitive-person" not in result
+        assert "/Pictures/private/" not in result

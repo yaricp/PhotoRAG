@@ -25,6 +25,9 @@ export function StepDone({ skippedModels, selectedLanguage, onComplete }: Props)
             <div className="wizard-icon">✅</div>
             <h2>{t('wizard.stepDone.title')}</h2>
             <p>{t('wizard.stepDone.subtitle')}</p>
+            <p>{t('wizard.stepDone.folders')}</p>
+            <p>{t('wizard.stepDone.processing')}</p>
+            <p>{t('wizard.stepDone.gallery')}</p>
             <div className="wizard-actions">
                 <button
                     className="wizard-btn wizard-btn--primary"

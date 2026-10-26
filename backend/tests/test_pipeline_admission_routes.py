@@ -2,6 +2,7 @@
 """Launch endpoints retain outputs and evidence until the scheduler executes."""
 
 import importlib
+import json
 import sys
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -96,6 +97,28 @@ def test_queue_status_endpoint_exposes_position_and_wait_time(routes, queue_stor
     assert client.get(f"/api/pipeline/runs/{second}/queue").json()["position"] == 1
     assert client.get(f"/api/pipeline/runs/{first}/queue").json()["position"] is None
     assert client.get("/api/pipeline/runs/99999/queue").status_code == 404
+
+
+def test_empty_folder_scanner_reports_complete_progress(routes, queue_store):
+    _, factory = queue_store
+    with factory() as db:
+        db.add(models.FolderScanner(path="/photos/empty", total_steps=0, scanned_steps=0))
+        db.commit()
+
+        progress = routes.get_folder_scanners_progress_endpoint(db)
+
+    assert [(scanner.path, scanner.progress) for scanner in progress] == [("/photos/empty", 100)]
+
+
+def test_enumerating_folder_scanner_reports_active_progress(routes, queue_store):
+    _, factory = queue_store
+    with factory() as db:
+        db.add(models.FolderScanner(path="/photos/enumerating", total_steps=-1, scanned_steps=0))
+        db.commit()
+
+        progress = routes.get_folder_scanners_progress_endpoint(db)
+
+    assert [(scanner.path, scanner.progress) for scanner in progress] == [("/photos/enumerating", 0)]
 
 
 def test_watchers_api_includes_updated_at_as_utc(routes, queue_store, monkeypatch):
@@ -568,6 +591,72 @@ async def test_startup_retry_preference_enqueues_incomplete_tasks_before_watcher
     try:
         await anext(lifetime)
         assert observed == ["interrupted", '["vision_task"]']
+    finally:
+        await lifetime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_startup_enqueues_pending_wizard_scans_after_watchers_and_clears_setting(
+    routes, queue_store, monkeypatch
+):
+    _, factory = queue_store
+    from src.db import database
+    from src.db_service import get_setting, set_setting
+
+    monkeypatch.setattr(database, "engine", factory.kw["bind"])
+    with factory() as db:
+        set_setting(db, "pending_folder_scans", json.dumps({"scans": ["/photos/archive"]}))
+
+    events = []
+
+    def start_watchers(_db):
+        events.append("watchers")
+
+    def enqueue_scan(path):
+        events.append(path)
+        return True
+
+    monkeypatch.setattr(routes.watcher_service, "start_all", start_watchers)
+    monkeypatch.setattr(routes, "start_folder_scanner_task", enqueue_scan)
+    monkeypatch.setattr(routes, "_eager_load_chat_model", lambda: None)
+
+    lifetime = routes.lifespan(routes.app)
+    try:
+        await anext(lifetime)
+        assert events == ["watchers", "/photos/archive"]
+        with factory() as db:
+            assert get_setting(db, "pending_folder_scans") is None
+    finally:
+        await lifetime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_startup_retains_only_scans_that_failed_to_enqueue(routes, queue_store, monkeypatch):
+    _, factory = queue_store
+    from src.db import database
+    from src.db_service import get_setting, set_setting
+
+    monkeypatch.setattr(database, "engine", factory.kw["bind"])
+    with factory() as db:
+        set_setting(db, "pending_folder_scans", json.dumps({"scans": ["/queue-error", "/photos/archive"]}))
+
+    events = []
+    monkeypatch.setattr(routes.watcher_service, "start_all", lambda _db: None)
+    monkeypatch.setattr(routes, "_eager_load_chat_model", lambda: None)
+
+    def enqueue_scan(path):
+        events.append(path)
+        if path == "/queue-error":
+            raise OSError("queue database unavailable")
+        return True
+
+    monkeypatch.setattr(routes, "start_folder_scanner_task", enqueue_scan)
+    lifetime = routes.lifespan(routes.app)
+    try:
+        await anext(lifetime)
+        assert events == ["/queue-error", "/photos/archive"]
+        with factory() as db:
+            assert json.loads(get_setting(db, "pending_folder_scans")) == {"scans": ["/queue-error"]}
     finally:
         await lifetime.aclose()
 
