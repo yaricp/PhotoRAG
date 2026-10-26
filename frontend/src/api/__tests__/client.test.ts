@@ -143,6 +143,30 @@ describe('api client', () => {
             expect((err as Error).message).toBe('quota blown')
         }
     })
+
+    it('preserves structured provider error code and metadata', async () => {
+        server.use(
+            http.post('http://localhost:8000/api/chat/', () =>
+                HttpResponse.json({
+                    detail: {
+                        code: 'OLLAMA_MODEL_NOT_INSTALLED',
+                        message: 'Ollama model nomic-embed-text is not installed.',
+                        model_name: 'nomic-embed-text',
+                    },
+                }, { status: 422 })),
+        )
+        const { ApiError, sendChat } = await import('../client')
+        try {
+            await sendChat({ message: 'find photos' })
+            throw new Error('Expected sendChat to reject')
+        } catch (err) {
+            expect(err).toBeInstanceOf(ApiError)
+            expect((err as InstanceType<typeof ApiError>).status).toBe(422)
+            expect((err as InstanceType<typeof ApiError>).code).toBe('OLLAMA_MODEL_NOT_INSTALLED')
+            expect((err as InstanceType<typeof ApiError>).modelName).toBe('nomic-embed-text')
+            expect((err as Error).message).toContain('Ollama model')
+        }
+    })
 })
 
 import { makePaginatedPhotos } from '@/test/factories'

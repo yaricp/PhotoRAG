@@ -604,9 +604,14 @@ async def chat_with_agent_endpoint(request: ChatRequest) -> ChatResponse:
             )
             result, thread_id = await _invoke(fresh_id)
         else:
-            from src.provider_errors import _provider_for_role, classify_provider_error
+            from src.provider_errors import _model_config_for_role, classify_provider_error
 
-            classified = classify_provider_error(exc, _provider_for_role("chat"))
+            config = _model_config_for_role("chat") or {}
+            classified = classify_provider_error(
+                exc,
+                config.get("model_provider"),
+                model_name=config.get("model_name"),
+            )
             if classified is not None:
                 raise classified from exc
             raise
