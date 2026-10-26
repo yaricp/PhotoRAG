@@ -247,6 +247,34 @@ class TestCallEmbeddingModel:
 
         assert result == vector
 
+    @pytest.mark.asyncio
+    async def test_remote_embedding_uses_updated_provider_config_on_next_call(self):
+        first = {
+            "mode": "remote",
+            "model_name": "text-embedding-3-small",
+            "model_provider": "openai",
+            "api_key": "old-key",
+        }
+        second = {
+            "mode": "remote",
+            "model_name": "gemini-embedding-001",
+            "model_provider": "google_genai",
+            "api_key": "new-key",
+        }
+        mock_remote = AsyncMock(side_effect=[[0.1], [0.2]])
+
+        with (
+            patch("src.model_services.read_model_config_from_db", side_effect=[first, second]),
+            patch("src.model_services._call_remote_embedding", mock_remote),
+        ):
+            from src.model_services import call_embedding_model
+
+            assert await call_embedding_model("query", purpose="search") == [0.1]
+            assert await call_embedding_model("query", purpose="search") == [0.2]
+
+        assert mock_remote.await_args_list[0].args[2] is first
+        assert mock_remote.await_args_list[1].args[2] is second
+
 
 # ---------------------------------------------------------------------------
 # call_translation_model
@@ -308,6 +336,24 @@ class TestCallTranslationModel:
 
         assert result == "Bonjour"
         mock_remote.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_remote_translation_uses_updated_provider_config_on_next_call(self):
+        first = {"mode": "remote", "model_name": "gpt-4o-mini", "model_provider": "openai", "api_key": "old-key"}
+        second = {"mode": "remote", "model_name": "claude-haiku", "model_provider": "anthropic", "api_key": "new-key"}
+        mock_remote = AsyncMock(side_effect=["first", "second"])
+
+        with (
+            patch("src.model_services.read_model_config_from_db", side_effect=[first, second]),
+            patch("src.model_services._call_remote_translation", mock_remote),
+        ):
+            from src.model_services import call_translation_model
+
+            assert await call_translation_model("Hello") == "first"
+            assert await call_translation_model("Hello") == "second"
+
+        assert mock_remote.await_args_list[0].args[0] is first
+        assert mock_remote.await_args_list[1].args[0] is second
 
 
 # ---------------------------------------------------------------------------
