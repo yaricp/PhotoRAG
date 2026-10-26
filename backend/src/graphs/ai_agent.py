@@ -121,7 +121,6 @@ def _get_ui_language() -> str:
 
 def call_model(state: AgentState):
     """Call the LLM with the current state."""
-    logger.info(f"[ai_agent] state: {state}")
     messages = state["messages"]
 
     if not any(isinstance(m, SystemMessage) for m in messages):
@@ -130,8 +129,6 @@ def call_model(state: AgentState):
         lang_suffix = f"\n\n{_LANG_INSTRUCTIONS[lang]}" if lang in _LANG_INSTRUCTIONS else ""
         system_msg = SystemMessage(content=base_prompt + lang_suffix)
         messages = [system_msg] + messages
-
-    logger.info(f"[ai_agent] current messages: {messages}")
 
     from src.ai.registry import (
         registry as _registry,  # local import avoids LangGraph closure introspection
