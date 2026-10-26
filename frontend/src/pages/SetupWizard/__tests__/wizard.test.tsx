@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react'
 import { SetupWizard } from '../index'
 import { StepInstallDeps } from '../StepInstallDeps'
 import { StepModelPicker } from '../StepModelPicker'
@@ -8,7 +8,13 @@ import { applyWindowsRemoteModelDefaults } from '@/utils/windowsModelDefaults'
 import { StepDownloading } from '../StepDownloading'
 import { StepInitDb } from '../StepInitDb'
 import { StepDone } from '../StepDone'
+import { StepPresetQuestions } from '../StepPresetQuestions'
+import { StepHardwareConfirm } from '../StepHardwareConfirm'
+import { StepPresetChoice } from '../StepPresetChoice'
 import i18n from '@/i18n'
+import { MemoryRouter } from 'react-router-dom'
+import type { GuidedSetupAnswers } from '../StepPresetQuestions'
+import type { HybridChatPlacement, PresetId } from '../presets'
 
 type ProgressCb = (data: { line: string; percent: number; phase?: string; installedCount?: number; totalCount?: number; latestInstalled?: string; latestPackage?: string }) => void
 type DownloadCb = (data: { modelId: string; bytes: number; done: boolean }) => void
@@ -21,6 +27,7 @@ const mockApi = {
     checkSetupNeeded: vi.fn().mockResolvedValue({ needed: true }),
     installDeps: vi.fn().mockResolvedValue(undefined),
     initDb: vi.fn().mockResolvedValue(undefined),
+    saveSetupFolders: vi.fn().mockResolvedValue(undefined),
     downloadModel: vi.fn().mockResolvedValue(undefined),
     listOllamaModels: vi.fn().mockResolvedValue([]),
     pullOllamaModel: vi.fn().mockResolvedValue(undefined),
@@ -31,6 +38,8 @@ const mockApi = {
     getModelStatuses: vi.fn().mockResolvedValue({}),
     getModelConfigs: vi.fn().mockResolvedValue([]),
     saveModelConfigs: vi.fn().mockResolvedValue(undefined),
+    validateGeminiApiKey: vi.fn().mockResolvedValue({ status: 'valid' }),
+    getSetupHardware: vi.fn().mockResolvedValue({ platform: 'darwin', ramGb: 16, gpu: 'Apple GPU', ollamaAvailable: false, ollamaModels: [] }),
     onInstallDepsProgress: vi.fn().mockImplementation((cb: ProgressCb) => progressListeners.push(cb)),
     onDownloadModelProgress: vi.fn().mockImplementation((cb: DownloadCb) => downloadListeners.push(cb)),
 }
@@ -44,6 +53,7 @@ beforeEach(() => {
     // Re-establish implementations after clearAllMocks resets them
     mockApi.installDeps.mockResolvedValue(undefined)
     mockApi.initDb.mockResolvedValue(undefined)
+    mockApi.saveSetupFolders.mockResolvedValue(undefined)
     mockApi.downloadModel.mockResolvedValue(undefined)
     mockApi.listOllamaModels.mockResolvedValue([])
     mockApi.pullOllamaModel.mockResolvedValue(undefined)
@@ -54,6 +64,8 @@ beforeEach(() => {
     mockApi.getModelStatuses.mockResolvedValue({})
     mockApi.getModelConfigs.mockResolvedValue([])
     mockApi.saveModelConfigs.mockResolvedValue(undefined)
+    mockApi.validateGeminiApiKey.mockResolvedValue({ status: 'valid' })
+    mockApi.getSetupHardware.mockResolvedValue({ platform: 'darwin', ramGb: 16, gpu: 'Apple GPU', ollamaAvailable: false, ollamaModels: [] })
     mockApi.platform = 'darwin'
     mockApi.onInstallDepsProgress.mockImplementation((cb: ProgressCb) => progressListeners.push(cb))
     mockApi.onDownloadModelProgress.mockImplementation((cb: DownloadCb) => downloadListeners.push(cb))
@@ -78,13 +90,263 @@ describe('SetupWizard', () => {
         expect(screen.getByText(/welcome to photorag/i)).toBeInTheDocument()
     })
 
-    it('advances to install-deps from welcome step', async () => {
+    it('collects user preferences and confirms detected hardware before continuing setup', async () => {
         render(<SetupWizard onComplete={vi.fn()} />)
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: /continue/i }))
         })
         fireEvent.click(screen.getByRole('button', { name: /get started/i }))
+
+        expect(screen.getByRole('heading', { name: /how should photorag handle your photo data/i })).toBeInTheDocument()
+        expect(screen.getAllByRole('radio', { name: /keep all processing|keep photos local|allow selected photos/i })).toHaveLength(3)
+        expect(screen.getByRole('radio', { name: /photos of documents and text/i })).toBeInTheDocument()
+        expect(screen.getByRole('radio', { name: /work or business/i })).toBeInTheDocument()
+        expect(screen.getByRole('radio', { name: /mix of personal and work/i })).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('radio', { name: /keep all processing on this computer/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /personal photo library/i }))
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+
+        expect(await screen.findByRole('heading', { name: /check what we detected/i })).toBeInTheDocument()
+        expect(screen.getByText('Operating system')).toBeInTheDocument()
+        expect(screen.getByText('macOS')).toBeInTheDocument()
+        expect(screen.getByText(/16 gb/i)).toBeInTheDocument()
+        expect(screen.getByText(/apple gpu/i)).toBeInTheDocument()
+        expect(screen.getByText('Not detected')).toBeInTheDocument()
+        expect(mockApi.getSetupHardware).toHaveBeenCalledTimes(1)
+
+        mockApi.getSetupHardware.mockResolvedValueOnce({ platform: 'darwin', ramGb: 18, gpu: 'Apple GPU', ollamaAvailable: false, ollamaModels: [] })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /retry detection/i })) })
+        expect(await screen.findByText('18 GB')).toBeInTheDocument()
+        expect(mockApi.getSetupHardware).toHaveBeenCalledTimes(2)
+
+        fireEvent.click(screen.getByRole('button', { name: /confirm hardware/i }))
+        expect(await screen.findByRole('heading', { name: /recommended setup/i })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: /built-in local models/i, level: 2 })).toBeInTheDocument()
+
+        const compare = screen.getByText(/compare all setups/i).closest('details')
+        expect(compare).not.toHaveAttribute('open')
+        fireEvent.click(screen.getByText(/compare all setups/i))
+        expect(compare).toHaveAttribute('open')
+        expect(within(compare as HTMLElement).queryByRole('heading', { name: /built-in local models/i })).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /choose google gemini cloud/i })).toBeInTheDocument()
+
+        fireEvent.click(screen.getAllByRole('button', { name: /choose built-in local models/i })[0])
         expect(screen.getByText(/install dependencies/i)).toBeInTheDocument()
+        expect(document.querySelector('.wizard-container')).toHaveAttribute('data-selected-preset', 'local-built-in')
+    })
+
+    it('restores questionnaire answers and hybrid chat placement after backing through setup', async () => {
+        render(<SetupWizard onComplete={vi.fn()} />)
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /continue/i })) })
+        fireEvent.click(screen.getByRole('button', { name: /get started/i }))
+
+        fireEvent.click(screen.getByRole('radio', { name: /keep photos local; allow selected text/i }))
+        fireEvent.click(screen.getByRole('checkbox', { name: /openai/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /personal photo library/i }))
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /confirm hardware/i }))
+
+        const localChat = await screen.findByRole('radio', { name: /keep the chat model on this computer/i })
+        fireEvent.click(localChat)
+        fireEvent.click(screen.getAllByRole('button', { name: /back/i })[0])
+        fireEvent.click(await screen.findByRole('button', { name: /back/i }))
+
+        expect(screen.getByRole('radio', { name: /keep photos local; allow selected text/i })).toBeChecked()
+        expect(screen.getByRole('checkbox', { name: /openai/i })).toBeChecked()
+        expect(screen.getByRole('radio', { name: /personal photo library/i })).toBeChecked()
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /confirm hardware/i }))
+
+        expect(await screen.findByRole('radio', { name: /keep the chat model on this computer/i })).toBeChecked()
+    })
+
+    it('carries the selected hybrid chat placement into the model review', async () => {
+        render(<SetupWizard onComplete={vi.fn()} />)
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /continue/i })) })
+        fireEvent.click(await screen.findByRole('button', { name: /get started/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /keep photos local; allow selected text to use cloud services/i }))
+        fireEvent.click(screen.getByRole('checkbox', { name: /openai/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /personal photo library/i }))
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /confirm hardware/i }))
+
+        expect(await screen.findByRole('heading', { name: /local photos with cloud text services/i })).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('radio', { name: /keep the chat model on this computer/i }))
+        fireEvent.click(screen.getByRole('button', { name: /choose local photos with cloud text services/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /^install$/i }))
+
+        const chatCard = (await screen.findByRole('heading', { name: /Chat/ })).closest('.model-card') as HTMLElement
+        expect(within(chatCard).getByLabelText('Processing mode')).toHaveValue('local')
+        expect(within(chatCard).getByDisplayValue('Qwen/Qwen2.5-Coder-3B-Instruct')).toBeInTheDocument()
+    })
+
+    it('offers Windows Ollama guidance and accurately labels cloud alternatives for local-only users', async () => {
+        mockApi.platform = 'win32'
+        mockApi.getSetupHardware.mockResolvedValue({ platform: 'win32', ramGb: 32, gpu: null, ollamaAvailable: false, ollamaModels: [] })
+        render(<SetupWizard onComplete={vi.fn()} />)
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /continue/i })) })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /get started/i })) })
+        fireEvent.click(screen.getByRole('radio', { name: /keep all processing on this computer/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /personal photo library/i }))
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /confirm hardware/i }))
+
+        expect(screen.getAllByText(/windows build does not include built-in local models/i).length).toBeGreaterThan(0)
+        fireEvent.click(screen.getAllByRole('button', { name: /install ollama/i })[0])
+        expect(await screen.findByRole('dialog', { name: /local models via ollama/i })).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: /close/i }))
+
+        fireEvent.click(screen.getByText(/compare all setups/i))
+        expect(screen.getAllByText(/cloud processing.*selected photos and text are sent to the provider/i).length).toBeGreaterThan(0)
+        expect(screen.getByRole('button', { name: /gemini.*cloud/i })).toBeInTheDocument()
+        expect(within(screen.getByText(/compare all setups/i).closest('details') as HTMLElement).getAllByRole('heading', { level: 3 })).toHaveLength(4)
+    })
+
+    it('does not recommend or allow the Windows hybrid preset when Ollama is unavailable', async () => {
+        mockApi.platform = 'win32'
+        mockApi.getSetupHardware.mockResolvedValue({ platform: 'win32', ramGb: 32, gpu: null, ollamaAvailable: false, ollamaModels: [] })
+        render(<SetupWizard onComplete={vi.fn()} />)
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /continue/i })) })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /get started/i })) })
+        fireEvent.click(screen.getByRole('radio', { name: /keep photos local; allow selected text to use cloud services/i }))
+        fireEvent.click(screen.getByRole('checkbox', { name: /openai/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /personal photo library/i }))
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /confirm hardware/i }))
+
+        expect(screen.getAllByText(/no setup fully matches/i).length).toBeGreaterThan(0)
+        const comparison = screen.getByText(/compare all setups/i).closest('details') as HTMLElement
+        fireEvent.click(within(comparison).getByText(/compare all setups/i))
+        expect(within(comparison).getByRole('heading', { name: /local photos with cloud text services/i })).toBeInTheDocument()
+        expect(within(comparison).getByText(/this hybrid setup needs ollama for its local photo-processing roles/i)).toBeInTheDocument()
+        expect(within(comparison).getByRole('button', { name: /choose local photos with cloud text services/i })).toBeDisabled()
+        expect(within(comparison).getByRole('button', { name: /choose openai cloud/i })).toBeEnabled()
+    })
+
+    it('offers local Ollama guidance when local-only is selected on a low-memory machine', async () => {
+        mockApi.getSetupHardware.mockResolvedValue({ platform: 'darwin', ramGb: 8, gpu: null, ollamaAvailable: false, ollamaModels: [] })
+        render(<MemoryRouter><SetupWizard onComplete={vi.fn()} /></MemoryRouter>)
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /continue/i })) })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /get started/i })) })
+        fireEvent.click(screen.getByRole('radio', { name: /keep all processing on this computer/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /personal photo library/i }))
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+        expect(await screen.findByText(/this computer has less memory than recommended for built-in local models/i)).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: /read about dedicated ollama servers/i })).toHaveAttribute('href', '/help/local-ollama')
+        fireEvent.click(screen.getByRole('button', { name: /confirm hardware/i }))
+        expect(await screen.findByRole('heading', { name: /recommended setup/i })).toBeInTheDocument()
+        expect(screen.queryByText(i18n.t('wizard.hardware.lowRamLocalNotice'))).not.toBeInTheDocument()
+        expect(screen.getByText(i18n.t('wizard.presetSelection.guidance.remote-ollama-server'))).toBeInTheDocument()
+    })
+
+    it('does not describe unknown memory as low memory', async () => {
+        mockApi.getSetupHardware.mockResolvedValue({ platform: 'darwin', ramGb: null, gpu: null, ollamaAvailable: false, ollamaModels: [] })
+        render(<SetupWizard onComplete={vi.fn()} />)
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /continue/i })) })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /get started/i })) })
+        fireEvent.click(screen.getByRole('radio', { name: /keep all processing on this computer/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /personal photo library/i }))
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /confirm hardware/i }))
+
+        expect(screen.queryByText(/could not confirm available memory/i)).not.toBeInTheDocument()
+        expect(screen.queryByText(/has less memory than recommended/i)).not.toBeInTheDocument()
+    })
+})
+
+describe('SetupWizard question and hardware details', () => {
+    it('asks about provider keys only when cloud processing is allowed and clears them for local-only privacy', () => {
+        const onContinue = vi.fn()
+        render(<StepPresetQuestions onContinue={onContinue} onBack={vi.fn()} />)
+        const localOnly = screen.getByRole('radio', { name: /keep all processing on this computer/i })
+        const cloudOk = screen.getByRole('radio', { name: /allow selected photos and text to use cloud services/i })
+
+        fireEvent.click(localOnly)
+        expect(screen.queryByText(/which provider api keys do you already have/i)).not.toBeInTheDocument()
+        fireEvent.click(cloudOk)
+        fireEvent.click(screen.getByRole('checkbox', { name: /openai/i }))
+        expect(screen.getByRole('checkbox', { name: /openai/i })).toBeChecked()
+        fireEvent.click(localOnly)
+        expect(screen.queryByText(/which provider api keys do you already have/i)).not.toBeInTheDocument()
+        fireEvent.click(cloudOk)
+        expect(screen.getByRole('checkbox', { name: /openai/i })).not.toBeChecked()
+    })
+
+    it.each([
+        ['en', 'Operating system', 'darwin', 'macOS'],
+        ['ru', 'Операционная система', 'win32', 'Windows'],
+        ['es', 'Sistema operativo', 'linux', 'Linux'],
+    ])('shows a friendly localized platform label for %s', async (language, label, platformCode, platformLabel) => {
+        await act(async () => { await i18n.changeLanguage(language) })
+        mockApi.getSetupHardware.mockResolvedValue({ platform: platformCode, ramGb: 16, gpu: null, ollamaAvailable: false, ollamaModels: [] })
+        render(<StepHardwareConfirm privacyPreference={null} onConfirm={vi.fn()} onBack={vi.fn()} />)
+        expect(await screen.findByText(label)).toBeInTheDocument()
+        expect(screen.getByText(platformLabel)).toBeInTheDocument()
+    })
+
+    it('shows dedicated Ollama server guidance when RAM is known low', () => {
+        const answers = { privacy: 'local_only' as const, purpose: 'personal' as const, availableApiKeys: [], providerSelection: 'none' as const }
+        render(<StepPresetChoice answers={answers} onSelect={vi.fn()} onBack={vi.fn()} hardware={{ platform: 'darwin', ramGb: 8, gpu: null, ollamaAvailable: false, ollamaModels: [] }} />)
+        expect(screen.getByText(i18n.t('wizard.presetSelection.guidance.remote-ollama-server'))).toBeInTheDocument()
+    })
+
+    it('shows separate guidance for unknown RAM without claiming that memory is low', () => {
+        const answers = { privacy: 'local_only' as const, purpose: 'personal' as const, availableApiKeys: [], providerSelection: 'none' as const }
+        render(<StepPresetChoice answers={answers} onSelect={vi.fn()} onBack={vi.fn()} hardware={{ platform: 'darwin', ramGb: null, gpu: null, ollamaAvailable: false, ollamaModels: [] }} />)
+        expect(screen.getByText(i18n.t('wizard.presetSelection.guidance.unknown-ram'))).toBeInTheDocument()
+        expect(screen.queryByText(i18n.t('wizard.presetSelection.guidance.remote-ollama-server'))).not.toBeInTheDocument()
+    })
+
+    it('shows only the RAM constraint when Ollama is installed but memory blocks the Ollama preset', () => {
+        render(<StepPresetChoice
+            answers={{ privacy: 'local_only', purpose: 'personal', availableApiKeys: [], providerSelection: 'none' }}
+            hardware={{ platform: 'darwin', ramGb: 8, gpu: null, ollamaAvailable: true, ollamaModels: [] }}
+            onSelect={vi.fn()}
+            onBack={vi.fn()}
+        />)
+
+        const ollamaCard = screen.getByRole('heading', { name: /local models through ollama/i }).closest('article') as HTMLElement
+        expect(within(ollamaCard).getByText(i18n.t('wizard.presetSelection.ramRequired', { ram: 16 }))).toBeInTheDocument()
+        expect(within(ollamaCard).queryByText(i18n.t('wizard.presetSelection.ollamaRequired'))).not.toBeInTheDocument()
+        expect(within(ollamaCard).queryByRole('button', { name: /install ollama/i })).not.toBeInTheDocument()
+    })
+
+    it('requires and forwards a local or cloud chat choice when hybrid is recommended', () => {
+        const onSelect = vi.fn<(presetId: PresetId, chatPlacement?: HybridChatPlacement) => void>()
+        render(<StepPresetChoice
+            answers={{ privacy: 'derived_text_cloud', purpose: 'personal', availableApiKeys: ['openai'], providerSelection: 'selected' }}
+            hardware={{ platform: 'darwin', ramGb: 32, gpu: 'Apple GPU', ollamaAvailable: false, ollamaModels: [] }}
+            onSelect={onSelect}
+            onBack={vi.fn()}
+        />)
+
+        const chooseHybrid = screen.getByRole('button', { name: /choose local photos with cloud text services/i })
+        expect(screen.getByRole('radio', { name: /keep the chat model on this computer/i })).toBeInTheDocument()
+        expect(screen.getByRole('radio', { name: /use the selected cloud provider for chat/i })).toBeInTheDocument()
+        expect(chooseHybrid).toBeDisabled()
+        fireEvent.click(screen.getByRole('radio', { name: /keep the chat model on this computer/i }))
+        expect(chooseHybrid).toBeEnabled()
+        fireEvent.click(chooseHybrid)
+
+        expect(onSelect).toHaveBeenCalledWith('hybrid', 'local')
+    })
+
+    it('offers the same explicit chat fork when hybrid is chosen from the comparison list', () => {
+        const onSelect = vi.fn<(presetId: PresetId, chatPlacement?: HybridChatPlacement) => void>()
+        render(<StepPresetChoice
+            answers={{ privacy: 'cloud_ok', purpose: 'personal', availableApiKeys: [], providerSelection: 'none' }}
+            hardware={{ platform: 'darwin', ramGb: 32, gpu: 'Apple GPU', ollamaAvailable: false, ollamaModels: [] }}
+            onSelect={onSelect}
+            onBack={vi.fn()}
+        />)
+
+        const comparison = screen.getByText(/compare all setups/i).closest('details') as HTMLElement
+        fireEvent.click(within(comparison).getByText(/compare all setups/i))
+        const hybridOption = within(comparison).getByRole('heading', { name: /local photos with cloud text services/i }).closest('article') as HTMLElement
+        fireEvent.click(within(hybridOption).getByRole('radio', { name: /use the selected cloud provider for chat/i }))
+        fireEvent.click(within(hybridOption).getByRole('button', { name: /choose local photos with cloud text services/i }))
+
+        expect(onSelect).toHaveBeenCalledWith('hybrid', 'cloud')
     })
 })
 
@@ -137,7 +399,7 @@ describe('StepInstallDeps', () => {
         expect(screen.getByText('Installation is still running. Large packages can take several minutes to unpack.')).toBeInTheDocument()
         expect(screen.getByText('Installing packages: 2 / 3')).toBeInTheDocument()
         expect(screen.getByText('Latest installed: torch')).toBeInTheDocument()
-        expect(screen.getByText(/large packages are unpacked/i)).toBeInTheDocument()
+        expect(screen.getByText(/unpacking large packages/i)).toBeInTheDocument()
     })
 })
 
@@ -358,6 +620,9 @@ describe('StepDone', () => {
     it('shows launch button and calls completeSetup then onComplete', async () => {
         const onComplete = vi.fn()
         render(<StepDone onComplete={onComplete} />)
+        expect(screen.getByText(/chosen folders will start processing automatically/i)).toBeInTheDocument()
+        expect(screen.getByText(/processing tab/i)).toBeInTheDocument()
+        expect(screen.getByText(/gallery/i)).toBeInTheDocument()
         expect(screen.getByRole('button', { name: /launch/i })).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: /launch/i }))
         expect(mockApi.completeSetup).toHaveBeenCalled()
@@ -398,6 +663,20 @@ describe('i18n — Russian titles', () => {
 })
 
 describe('StepModelConfig Ollama choice', () => {
+    it('marks cloud keys required and keeps the Ollama key field hidden', async () => {
+        mockApi.getModelConfigs.mockResolvedValue([
+            { id: 1, type: 'vision', mode: 'remote', model_name: 'gpt-4o-mini', model_provider: 'openai' },
+            { id: 2, type: 'chat', mode: 'remote', model_name: 'qwen3-vl:2b-instruct', model_provider: 'ollama' },
+        ])
+
+        render(<StepModelConfig onDone={vi.fn()} />)
+
+        const visionKey = await screen.findByLabelText('API key (required)')
+        expect(visionKey).toHaveAttribute('type', 'password')
+        const chatCard = screen.getByRole('heading', { name: 'Chat (AI agent)' }).closest('.model-card') as HTMLElement
+        expect(within(chatCard).queryByLabelText(/API key/i)).not.toBeInTheDocument()
+    })
+
     it('shows the compact Ollama model for OCR and chat in the Windows wizard', async () => {
         mockApi.platform = 'win32'
         mockApi.getModelConfigs.mockResolvedValue([
@@ -442,6 +721,44 @@ describe('StepModelConfig Ollama choice', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
         expect(screen.getByDisplayValue('qwen3-vl:4b-instruct')).toBeInTheDocument()
+    })
+})
+
+describe('low-memory local-only guidance', () => {
+    it('links low-memory local-only users to the dedicated-server help article', async () => {
+        mockApi.getSetupHardware.mockResolvedValue({ platform: 'darwin', ramGb: 8, gpu: null, ollamaAvailable: false, ollamaModels: [] })
+
+        render(<MemoryRouter><StepHardwareConfirm privacyPreference="local_only" onConfirm={vi.fn()} onBack={vi.fn()} /></MemoryRouter>)
+
+        expect(await screen.findByText(i18n.t('wizard.hardware.lowRamLocalNotice'))).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: i18n.t('wizard.hardware.learnOllama') })).toHaveAttribute('href', '/help/local-ollama')
+    })
+
+    it.each([
+        ['cloud_ok', 8],
+        ['local_only', 16],
+        [null, 8],
+    ] as const)('hides the guidance for privacy=%s and RAM=%s GB', async (privacyPreference, ramGb) => {
+        mockApi.getSetupHardware.mockResolvedValue({ platform: 'darwin', ramGb, gpu: null, ollamaAvailable: false, ollamaModels: [] })
+
+        render(<MemoryRouter><StepHardwareConfirm privacyPreference={privacyPreference} onConfirm={vi.fn()} onBack={vi.fn()} /></MemoryRouter>)
+
+        await screen.findByText('Operating system')
+        expect(screen.queryByText(i18n.t('wizard.hardware.lowRamLocalNotice'))).not.toBeInTheDocument()
+    })
+
+    it.each([
+        ['en', /planned.*SSH.*credentials/i, /does not ask for, store, or transmit SSH credentials/i],
+        ['ru', /планируем.*SSH.*учётн/i, /не запрашивает.*не хранит.*не передаёт SSH-учётные данные/i],
+        ['es', /previsto.*SSH.*credenciales/i, /no solicita, almacena ni transmite credenciales SSH/i],
+    ])('documents the dedicated-server roadmap in %s', (language, roadmapPattern, credentialsPattern) => {
+        const bundle = i18n.getResourceBundle(language, 'translation') as {
+            help: { topics: Record<string, { body: string }> }
+        }
+        const body = bundle.help.topics['local-ollama'].body
+        expect(body).toMatch(/custom Ollama URL|пользовательского URL|URL personalizada de Ollama/i)
+        expect(body).toMatch(roadmapPattern)
+        expect(body).toMatch(credentialsPattern)
     })
 })
 
@@ -502,6 +819,404 @@ describe('StepModelConfig i18n', () => {
             expect.objectContaining({ type: 'vision', mode: 'remote', model_provider: 'openai', model_name: 'gpt-4o-mini' }),
             expect.objectContaining({ type: 'embedding', mode: 'remote', model_provider: 'openai', model_name: 'text-embedding-3-small' }),
         ]))
+    })
+})
+
+describe('StepModelConfig guided preset review', () => {
+    const hardware = { platform: 'darwin' as const, ramGb: 32, gpu: 'Apple GPU', ollamaAvailable: true, ollamaModels: [] }
+    const hybridAnswers: GuidedSetupAnswers = {
+        privacy: 'derived_text_cloud',
+        purpose: 'personal',
+        availableApiKeys: ['openai'],
+        providerSelection: 'selected',
+    }
+
+    const renderPreset = (preset: PresetId, answers = hybridAnswers) => render(
+        <StepModelConfig
+            onDone={vi.fn()}
+            selectedPresetId={preset}
+            guidedAnswers={answers}
+            hardware={hardware}
+        />,
+    )
+
+    it('applies the selected preset to all six editable model roles', async () => {
+        mockApi.getModelConfigs.mockResolvedValue([
+            { id: 10, type: 'vision', mode: 'remote', model_name: 'old-vision' },
+            { id: 11, type: 'clip', mode: 'remote', model_name: 'old-clip' },
+            { id: 12, type: 'ocr', mode: 'remote', model_name: 'old-ocr' },
+            { id: 13, type: 'embedding', mode: 'local', model_name: 'old-embedding' },
+            { id: 14, type: 'translator', mode: 'local', model_name: 'old-translator' },
+            { id: 15, type: 'chat', mode: 'local', model_name: 'old-chat' },
+        ])
+
+        renderPreset('hybrid')
+
+        expect(await screen.findByDisplayValue('Qwen/Qwen2-VL-2B-Instruct')).toBeInTheDocument()
+        expect(screen.getByDisplayValue('ViT-B-32')).toBeInTheDocument()
+        expect(screen.getByDisplayValue('easyocr')).toBeInTheDocument()
+        expect(screen.getByDisplayValue('text-embedding-3-small')).toBeInTheDocument()
+        expect(within(screen.getByRole('heading', { name: /Translator/ }).closest('.model-card') as HTMLElement).getByDisplayValue('gpt-4o-mini')).toBeInTheDocument()
+        expect(within(screen.getByRole('heading', { name: /Chat/ }).closest('.model-card') as HTMLElement).getByDisplayValue('gpt-4o-mini')).toBeInTheDocument()
+        expect(document.querySelectorAll('.model-card__title')).toHaveLength(6)
+    })
+
+    it('keeps Windows preset roles remote-only in the editable review', async () => {
+        mockApi.platform = 'win32'
+        const windowsHardware = { ...hardware, platform: 'win32' as const, ollamaAvailable: true }
+        render(
+            <StepModelConfig
+                onDone={vi.fn()}
+                selectedPresetId="local-ollama"
+                guidedAnswers={{ ...hybridAnswers, privacy: 'local_only', availableApiKeys: [], providerSelection: 'none' }}
+                hardware={windowsHardware}
+            />,
+        )
+
+        await screen.findByDisplayValue('gemma3:4b')
+        expect(screen.getAllByRole('combobox').filter(select => select.getAttribute('value') === 'local')).toHaveLength(0)
+        for (const select of screen.getAllByRole('combobox').filter(element => element.parentElement?.textContent?.includes('Processing mode'))) {
+            expect(select).toHaveValue('ollama')
+        }
+    })
+
+    it('keeps deliberately unconfigured Windows hybrid cloud roles empty without a compatible key', async () => {
+        mockApi.platform = 'win32'
+        const windowsHardware = { ...hardware, platform: 'win32' as const, ollamaAvailable: true }
+        render(
+            <StepModelConfig
+                onDone={vi.fn()}
+                selectedPresetId="hybrid"
+                guidedAnswers={{
+                    privacy: 'derived_text_cloud',
+                    purpose: 'personal',
+                    availableApiKeys: [],
+                    providerSelection: 'none',
+                }}
+                hardware={windowsHardware}
+                chatPlacement="cloud"
+            />,
+        )
+
+        const chatCard = (await screen.findByRole('heading', { name: /Chat/ })).closest('.model-card') as HTMLElement
+        expect(within(chatCard).getByLabelText('Processing mode')).toHaveValue('remote')
+        expect(within(chatCard).getByLabelText('Provider')).toHaveValue('')
+        expect(within(chatCard).getByLabelText('Model name / HuggingFace ID')).toHaveValue('')
+    })
+
+    it('saves manual edits made after applying a preset', async () => {
+        mockApi.getModelConfigs.mockResolvedValue([
+            { id: 20, type: 'chat', mode: 'local', model_name: 'old-chat' },
+        ])
+        renderPreset('gemini-free', {
+            ...hybridAnswers,
+            privacy: 'cloud_ok',
+            availableApiKeys: [],
+        })
+
+        await screen.findByRole('heading', { name: /Chat/ })
+        const chatCard = screen.getByRole('heading', { name: /Chat/ }).closest('.model-card') as HTMLElement
+        fireEvent.change(within(chatCard).getByLabelText('Model name / HuggingFace ID'), { target: { value: 'manual-chat-model' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+        await waitFor(() => expect(mockApi.saveModelConfigs).toHaveBeenCalled())
+        expect(mockApi.saveModelConfigs.mock.calls[0][0]).toEqual(expect.arrayContaining([
+            expect.objectContaining({ type: 'chat', model_name: 'manual-chat-model' }),
+        ]))
+    })
+
+    it('shows the hybrid data egress warning and requires acknowledgement before saving', async () => {
+        renderPreset('hybrid')
+
+        const warning = await screen.findByRole('region', { name: /Review what may leave this computer/i })
+        expect(within(warning).getByText(/scene descriptions/i)).toBeInTheDocument()
+        expect(within(warning).getByText(/^tags$/i)).toBeInTheDocument()
+        expect(within(warning).getByText(/verbatim OCR document text/i)).toBeInTheDocument()
+        expect(within(warning).getByText(/capture dates/i)).toBeInTheDocument()
+        expect(within(warning).getByText(/GPS coordinates/i)).toBeInTheDocument()
+        expect(within(warning).getByText(/file paths/i)).toBeInTheDocument()
+        expect(within(warning).getByText(/photo pixels stay on this computer/i)).toBeInTheDocument()
+
+        const continueButton = screen.getByRole('button', { name: 'Continue' })
+        expect(continueButton).toBeDisabled()
+        expect(mockApi.saveModelConfigs).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('checkbox', { name: /I understand that the listed text and metadata may be sent to cloud services/i }))
+        fireEvent.click(continueButton)
+        await waitFor(() => expect(mockApi.saveModelConfigs).toHaveBeenCalled())
+    })
+
+    it('keeps OCR local by default for document use with a hybrid preset', async () => {
+        renderPreset('hybrid', { ...hybridAnswers, purpose: 'documents' })
+
+        const ocrCard = (await screen.findByDisplayValue('easyocr')).closest('.model-card') as HTMLElement
+        expect(within(ocrCard).getByLabelText('Processing mode')).toHaveValue('local')
+        expect(screen.getByText(/photo pixels stay on this computer/i)).toBeInTheDocument()
+    })
+
+    it.each([
+        ['local', 'local'],
+        ['cloud', 'remote'],
+    ] as const)('applies the selected hybrid chat placement (%s)', async (chatPlacement, expectedMode) => {
+        render(
+            <StepModelConfig
+                onDone={vi.fn()}
+                selectedPresetId="hybrid"
+                guidedAnswers={hybridAnswers}
+                hardware={hardware}
+                chatPlacement={chatPlacement}
+            />,
+        )
+
+        const chatCard = (await screen.findByRole('heading', { name: /Chat/ })).closest('.model-card') as HTMLElement
+        expect(within(chatCard).getByLabelText('Processing mode')).toHaveValue(expectedMode)
+        if (expectedMode === 'remote') {
+            expect(within(chatCard).getByLabelText('Provider')).toHaveValue('openai')
+        } else {
+            expect(within(chatCard).getByDisplayValue('Qwen/Qwen2.5-Coder-3B-Instruct')).toBeInTheDocument()
+        }
+    })
+
+    it('requires the same acknowledgement when document OCR is changed to a cloud provider', async () => {
+        mockApi.getModelConfigs.mockResolvedValue([
+            { id: 40, type: 'ocr', mode: 'local', model_name: 'easyocr' },
+        ])
+        render(
+            <StepModelConfig
+                onDone={vi.fn()}
+                guidedAnswers={{ ...hybridAnswers, privacy: 'cloud_ok', purpose: 'documents' }}
+                hardware={hardware}
+            />,
+        )
+
+        const ocrCard = (await screen.findByDisplayValue('easyocr')).closest('.model-card') as HTMLElement
+        fireEvent.change(within(ocrCard).getByLabelText('Processing mode'), { target: { value: 'remote' } })
+
+        const warning = await screen.findByRole('region', { name: /Review what may leave this computer/i })
+        expect(within(warning).getByText(/remote OCR sends the document image to the selected provider/i)).toBeInTheDocument()
+        expect(within(warning).getByText(/scene descriptions/i)).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+        fireEvent.click(screen.getByRole('checkbox', { name: /I understand that the listed text and metadata may be sent to cloud services/i }))
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+        await waitFor(() => expect(mockApi.saveModelConfigs).toHaveBeenCalled())
+    })
+
+    it('offers one-click NLLB replacements for declared cloud keys and detected Ollama', async () => {
+        const firstRender = renderPreset('local-built-in', {
+            ...hybridAnswers,
+            privacy: 'cloud_ok',
+            availableApiKeys: ['openai', 'google_genai'],
+        })
+
+        const translatorHeading = await screen.findByRole('heading', { name: /Translator/ })
+        const translatorCard = translatorHeading.closest('.model-card') as HTMLElement
+        expect(within(translatorCard).getByText(/NLLB-200.*CC BY-NC 4.0/i)).toBeInTheDocument()
+        expect(within(translatorCard).getByDisplayValue('facebook/nllb-200-distilled-600M')).toBeInTheDocument()
+        expect(within(translatorCard).getByRole('button', { name: 'Use OpenAI' })).toBeInTheDocument()
+        expect(within(translatorCard).getByRole('button', { name: 'Use Google Gemini' })).toBeInTheDocument()
+        expect(within(translatorCard).getByRole('button', { name: 'Use local Ollama' })).toBeInTheDocument()
+        fireEvent.click(within(translatorCard).getByRole('button', { name: 'Use OpenAI' }))
+        expect(within(translatorCard).getByLabelText('Processing mode')).toHaveValue('remote')
+        expect(within(translatorCard).getByLabelText('Provider')).toHaveValue('openai')
+        expect(within(translatorCard).getByDisplayValue('gpt-4o-mini')).toBeInTheDocument()
+        firstRender.unmount()
+
+        const secondRender = renderPreset('local-built-in', {
+            ...hybridAnswers,
+            privacy: 'cloud_ok',
+            availableApiKeys: ['openai', 'google_genai'],
+        })
+        const secondTranslator = (await screen.findByRole('heading', { name: /Translator/ })).closest('.model-card') as HTMLElement
+        fireEvent.click(within(secondTranslator).getByRole('button', { name: 'Use local Ollama' }))
+        expect(within(secondTranslator).getByLabelText('Processing mode')).toHaveValue('ollama')
+        expect(within(secondTranslator).getByDisplayValue('qwen3-vl:2b-instruct')).toBeInTheDocument()
+        secondRender.unmount()
+    })
+
+    it('keeps the NLLB license notice and allows manual editing when no replacement is available', async () => {
+        const noReplacementHardware = { ...hardware, ollamaAvailable: false }
+        mockApi.getModelConfigs.mockResolvedValue([])
+        render(
+            <StepModelConfig
+                onDone={vi.fn()}
+                selectedPresetId="local-built-in"
+                guidedAnswers={{ ...hybridAnswers, privacy: 'local_only', availableApiKeys: [], providerSelection: 'none' }}
+                hardware={noReplacementHardware}
+            />,
+        )
+
+        const translatorCard = (await screen.findByRole('heading', { name: /Translator/ })).closest('.model-card') as HTMLElement
+        expect(within(translatorCard).getByText(/NLLB-200.*CC BY-NC 4.0/i)).toBeInTheDocument()
+        expect(within(translatorCard).getByText(/No suggested replacement is available/i)).toBeInTheDocument()
+        fireEvent.change(within(translatorCard).getByLabelText('Model name / HuggingFace ID'), { target: { value: 'custom-local-translator' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+        await waitFor(() => expect(mockApi.saveModelConfigs).toHaveBeenCalledWith(expect.arrayContaining([
+            expect.objectContaining({ type: 'translator', model_name: 'custom-local-translator' }),
+        ])))
+    })
+
+    it('reuses the saved edited config after returning to review instead of reapplying the preset', async () => {
+        mockApi.getModelConfigs.mockResolvedValue([
+            { id: 30, type: 'chat', mode: 'local', model_name: 'old-chat' },
+        ])
+        const onDone = vi.fn()
+        const first = render(
+            <StepModelConfig
+                onDone={onDone}
+                selectedPresetId="gemini-free"
+                guidedAnswers={{ ...hybridAnswers, privacy: 'cloud_ok', availableApiKeys: [] }}
+                hardware={hardware}
+            />,
+        )
+        await screen.findByRole('heading', { name: /Chat/ })
+        const chatCard = screen.getByRole('heading', { name: /Chat/ }).closest('.model-card') as HTMLElement
+        fireEvent.change(within(chatCard).getByLabelText('Model name / HuggingFace ID'), { target: { value: 'my-reviewed-chat-model' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+        await waitFor(() => expect(onDone).toHaveBeenCalled())
+        const savedConfigs = onDone.mock.calls[0][0]
+
+        first.unmount()
+        render(
+            <StepModelConfig
+                onDone={vi.fn()}
+                selectedPresetId="gemini-free"
+                guidedAnswers={{ ...hybridAnswers, privacy: 'cloud_ok', availableApiKeys: [] }}
+                hardware={hardware}
+                initialConfigs={savedConfigs}
+            />,
+        )
+
+        expect(await screen.findByDisplayValue('my-reviewed-chat-model')).toBeInTheDocument()
+    })
+
+    it('shows localized Gemini key guidance from the key field', async () => {
+        for (const language of ['en', 'ru', 'es']) {
+            i18n.changeLanguage(language)
+            const view = renderPreset('gemini-free', {
+                ...hybridAnswers,
+                privacy: 'cloud_ok',
+                availableApiKeys: [],
+            })
+            const helpButton = await screen.findByRole('button', { name: /google.*key|ключ.*google|clave.*google/i })
+            fireEvent.click(helpButton)
+
+            const dialog = await screen.findByRole('dialog')
+            expect(within(dialog).getByRole('list')).toBeInTheDocument()
+            expect(within(dialog).getByRole('link', { name: /AI Studio API keys|API-ключей AI Studio|claves API de AI Studio/i }))
+                .toHaveAttribute('href', 'https://aistudio.google.com/api-keys')
+            expect(within(dialog).getAllByText(/project|проект|proyecto/i).length).toBeGreaterThan(0)
+            view.unmount()
+        }
+    })
+
+    it('checks Gemini keys on demand and presents actionable provider results', async () => {
+        mockApi.validateGeminiApiKey
+            .mockResolvedValueOnce({ status: 'valid' })
+            .mockResolvedValueOnce({ status: 'payment_required' })
+            .mockResolvedValueOnce({ status: 'rate_limited' })
+            .mockResolvedValueOnce({ status: 'unauthorized' })
+
+        renderPreset('gemini-free', {
+            ...hybridAnswers,
+            privacy: 'cloud_ok',
+            availableApiKeys: [],
+        })
+        await screen.findByRole('heading', { name: /vision/i })
+        const keyInput = screen.getByLabelText('API key (required)')
+        fireEvent.change(keyInput, { target: { value: '  no-fixed-prefix-required  ' } })
+
+        expect(mockApi.validateGeminiApiKey).not.toHaveBeenCalled()
+        const checkButton = screen.getByRole('button', { name: /check.*key|проверить.*ключ|comprobar.*clave/i })
+        const expectedMessages = [
+            /google accepted the test request/i,
+            /billing|prepay|плат|factur/i,
+            /rate limit|quota|лимит|cuota/i,
+            /invalid|unauthorized|rejected|недейств|rechaz/i,
+        ]
+        for (const expectedMessage of expectedMessages) {
+            fireEvent.click(checkButton)
+            await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(expectedMessage))
+        }
+
+        expect(mockApi.validateGeminiApiKey).toHaveBeenCalledTimes(4)
+        expect(mockApi.validateGeminiApiKey).toHaveBeenCalledWith('  no-fixed-prefix-required  ')
+
+        await act(async () => { await i18n.changeLanguage('ru') })
+        fireEvent.click(screen.getByRole('button', { name: /check.*key|проверить.*ключ|comprobar.*clave/i }))
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Google принял тестовый запрос/i))
+        await act(async () => { await i18n.changeLanguage('es') })
+        fireEvent.click(screen.getByRole('button', { name: /check.*key|проверить.*ключ|comprobar.*clave/i }))
+        await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Google aceptó la solicitud de prueba/i))
+        expect(mockApi.validateGeminiApiKey).toHaveBeenCalledTimes(6)
+
+        await act(async () => { await i18n.changeLanguage('en') })
+        fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+        await waitFor(() => expect(mockApi.saveModelConfigs).toHaveBeenCalled())
+        const savedConfigs = mockApi.saveModelConfigs.mock.calls[0][0]
+        const googleConfigs = savedConfigs.filter(config => config.model_provider === 'google_genai')
+        expect(googleConfigs).toHaveLength(6)
+        expect(googleConfigs.every(config => config.api_key === 'no-fixed-prefix-required')).toBe(true)
+    })
+
+    it('keeps Gemini setup deferrable and labels empty-key roles as not configured', async () => {
+        const onDone = vi.fn()
+        render(
+            <StepModelConfig
+                onDone={onDone}
+                selectedPresetId="gemini-free"
+                guidedAnswers={{ ...hybridAnswers, privacy: 'cloud_ok', availableApiKeys: [] }}
+                hardware={hardware}
+            />,
+        )
+        expect(await screen.findByText(/not configured until you add a key/i)).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+        await waitFor(() => expect(mockApi.saveModelConfigs).toHaveBeenCalled())
+        expect(mockApi.saveModelConfigs.mock.calls[0][0]).toEqual(expect.arrayContaining([
+            expect.objectContaining({ type: 'chat', model_provider: 'google_genai', api_key: '' }),
+        ]))
+        expect(onDone).toHaveBeenCalled()
+    })
+})
+
+describe('Gemini free-tier preset guidance', () => {
+    it('explains variable project limits and free-tier data use before the user chooses the preset', () => {
+        render(
+            <StepPresetChoice
+                answers={{ privacy: 'cloud_ok', purpose: 'mixed', availableApiKeys: [] }}
+                hardware={{ platform: 'darwin', ramGb: 16, ollamaAvailable: true }}
+                onSelect={vi.fn()}
+                onBack={vi.fn()}
+            />,
+        )
+
+        expect(screen.getByText(/token charges are \$0.*project.*model.*limits.*large archives/i)).toBeInTheDocument()
+        expect(screen.getByRole('note')).toHaveTextContent(/free tier.*may be used to improve google.*paid tier/i)
+    })
+
+    it('provides translated Gemini guide, billing, quota, and data-use copy in every supported language', async () => {
+        const keys = [
+            'wizard.presetSelection.geminiFreeDataWarning',
+            'wizard.presets.geminiFree.description',
+            'wizard.stepModelConfig.geminiHelpTitle',
+            'wizard.stepModelConfig.geminiHelpStep1',
+            'wizard.stepModelConfig.geminiHelpStep2',
+            'wizard.stepModelConfig.geminiHelpStep3',
+            'wizard.stepModelConfig.geminiHelpStep4',
+            'wizard.stepModelConfig.geminiHelpExistingKey',
+            'wizard.stepModelConfig.geminiHelpWorkspace',
+            'wizard.stepModelConfig.geminiKeysDiffer',
+            'wizard.stepModelConfig.geminiKeyValid',
+            'wizard.stepModelConfig.geminiKeyPaymentRequired',
+            'wizard.stepModelConfig.geminiKeyRateLimited',
+            'wizard.stepModelConfig.geminiKeyUnauthorized',
+            'wizard.stepModelConfig.geminiKeyForbidden',
+            'wizard.stepModelConfig.geminiKeyRequestFailed',
+            'wizard.stepModelConfig.geminiKeyNetworkError',
+        ]
+
+        for (const language of ['en', 'ru', 'es']) {
+            await act(async () => { await i18n.changeLanguage(language) })
+            for (const key of keys) expect(i18n.t(key)).not.toBe(key)
+        }
     })
 })
 

@@ -13,6 +13,28 @@ interface ModelConfigBrief {
     similarity_limit?: number
 }
 
+export interface SetupHardwareSnapshot {
+    platform: Platform
+    ramGb: number | null
+    gpu: string | null
+    ollamaAvailable: boolean
+    ollamaModels: string[]
+}
+
+export interface SetupFolderChoices {
+    watchers: Array<{ path: string; destinationPath: string }>
+    scans: string[]
+}
+
+export type GeminiKeyValidationStatus =
+    | 'valid'
+    | 'payment_required'
+    | 'rate_limited'
+    | 'unauthorized'
+    | 'forbidden'
+    | 'request_failed'
+    | 'network_error'
+
 export interface ElectronAPI {
     openFolder: () => Promise<string | null>
     getBackendPort: () => Promise<number>
@@ -31,8 +53,11 @@ export interface ElectronAPI {
 
     // Setup wizard — invoke channels
     checkSetupNeeded: () => Promise<{ needed: boolean }>
+    getSetupHardware: () => Promise<SetupHardwareSnapshot>
+    validateGeminiApiKey: (apiKey: string) => Promise<{ status: GeminiKeyValidationStatus }>
     installDeps: () => Promise<void>
     initDb: () => Promise<void>
+    saveSetupFolders: (choices: SetupFolderChoices) => Promise<void>
     downloadModel: (payload: { modelId: string }) => Promise<void>
     cancelDownload: () => Promise<void>
     completeSetup: (payload?: { skippedModels?: string[] }) => Promise<void>

@@ -14,7 +14,8 @@ def test_billing_error_maps_to_402_with_actionable_detail():
     assert exc is not None
     assert exc.status_code == 402
     assert "billing" in exc.detail.lower() or "top up" in exc.detail.lower()
-    assert "free tier" in exc.detail.lower() or "new project" in exc.detail.lower()
+    assert "free tier" in exc.detail.lower()
+    assert "project" in exc.detail.lower()
 
 
 def test_openai_quota_maps_to_429():

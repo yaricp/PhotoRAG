@@ -1,7 +1,9 @@
 """Persistent admission must survive separate connections and concurrent producers."""
 
 import importlib.util
+import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import create_engine
@@ -363,6 +365,8 @@ def test_queue_upgrade_adds_task_set_intent_without_losing_older_entries(queue_s
     run_id = queue.enqueue_photo_run(1, "retry", retry_task_name="vision_task")
     with engine.begin() as conn:
         conn.exec_driver_sql("ALTER TABLE pipeline_queue_entries DROP COLUMN retry_task_names")
+        conn.exec_driver_sql("ALTER TABLE pipeline_queue_entries DROP COLUMN available_at")
+        conn.exec_driver_sql("ALTER TABLE pipeline_queue_entries DROP COLUMN quota_retry_attempts")
 
     owner = queue.initialize_queue(engine)
     owner.close()
@@ -371,10 +375,97 @@ def test_queue_upgrade_adds_task_set_intent_without_losing_older_entries(queue_s
 
     columns = {column["name"] for column in inspect(engine).get_columns("pipeline_queue_entries")}
     assert "retry_task_names" in columns
+    assert "available_at" in columns
+    assert "quota_retry_attempts" in columns
     with factory() as db:
         entry = db.get(models.PipelineQueueEntry, run_id)
         assert entry.retry_task_name == "vision_task"
         assert entry.retry_task_names is None
+
+
+def test_claim_skips_google_quota_retry_until_its_scheduled_time(queue_store):
+    queue, factory = queue_store
+    run_id = queue.enqueue_photo_run(1, "rate-limit-retry", available_at=datetime.utcnow() + timedelta(hours=1))
+
+    assert queue.claim_next_run() is None
+
+    with factory() as db:
+        db.get(models.PipelineQueueEntry, run_id).available_at = datetime.utcnow() - timedelta(seconds=1)
+        db.commit()
+    assert queue.claim_next_run().id == run_id
+
+
+def test_failed_google_rate_limited_tasks_are_requeued_after_backoff(queue_store, monkeypatch):
+    queue, factory = queue_store
+    monkeypatch.setattr(queue, "google_quota_retry_delay", lambda error, attempt: timedelta(minutes=5))
+    failed_run_id = queue.enqueue_photo_run(1, "scanner")
+    with factory() as db:
+        run = db.get(models.PipelineRun, failed_run_id)
+        run.status = "completed-with-errors"
+        config = db.query(models.AIModelConfig).filter_by(type="vision").one()
+        config.model_provider = "google_genai"
+        config.url = None
+        db.add(models.PipelineTask(
+            run_id=failed_run_id,
+            photo_id=1,
+            phase="phase_1",
+            task_name="vision_task",
+            status="failed",
+            error="429 RESOURCE_EXHAUSTED. Please retry in 30s.",
+        ))
+        db.commit()
+
+    scheduled_ids = queue.schedule_google_quota_retries(failed_run_id)
+
+    assert len(scheduled_ids) == 1
+    with factory() as db:
+        retry_run = db.get(models.PipelineRun, scheduled_ids[0])
+        entry = db.get(models.PipelineQueueEntry, retry_run.id)
+        task_names = json.loads(entry.retry_task_names)
+        assert retry_run.photo_id == 1
+        assert retry_run.source == "rate-limit-retry"
+        assert "vision_task" in task_names
+        assert entry.quota_retry_attempts == 1
+        assert entry.available_at >= datetime.utcnow() + timedelta(minutes=4, seconds=59)
+
+
+@pytest.mark.asyncio
+async def test_executor_schedules_google_429_retry_after_pipeline_finishes(queue_store, monkeypatch):
+    queue, factory = queue_store
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(queue, "google_quota_retry_delay", lambda error, attempt: timedelta(minutes=2))
+    run_id = queue.enqueue_photo_run(1, "scanner")
+    with factory() as db:
+        db.query(models.AIModelConfig).filter_by(type="vision").one().model_provider = "google_genai"
+        db.commit()
+
+    async def start_pipeline(photo_id, scanner_id, *, run_id):
+        with factory() as db:
+            db.get(models.PipelineRun, run_id).status = "completed-with-errors"
+            db.add(models.PipelineTask(
+                run_id=run_id,
+                photo_id=photo_id,
+                phase="phase_1",
+                task_name="vision_task",
+                status="failed",
+                error="429 RESOURCE_EXHAUSTED. Please retry in 30s.",
+            ))
+            db.commit()
+
+    monkeypatch.setitem(sys.modules, "src.incoming_pipeline", SimpleNamespace(
+        start_pipeline=start_pipeline,
+        get_retry_task_names=lambda task_name: [task_name],
+    ))
+    await queue.execute_claimed_run(queue.claim_next_run())
+
+    with factory() as db:
+        retry_run = db.query(models.PipelineRun).filter_by(source="rate-limit-retry").one()
+        entry = db.get(models.PipelineQueueEntry, retry_run.id)
+        assert retry_run.status == "queued"
+        assert json.loads(entry.retry_task_names) == ["vision_task"]
+        assert entry.available_at >= datetime.utcnow() + timedelta(minutes=1, seconds=59)
 
 
 def test_startup_retry_preference_defaults_off_and_admits_each_photo_once(queue_store):
@@ -639,6 +730,50 @@ def test_scanner_variants_admit_registered_photos(queue_store, monkeypatch, tmp_
         assert run.source == "scanner"
         assert run.status == "queued"
         assert db.get(models.PipelineQueueEntry, run.id).folder_scanner_id is not None
+
+
+def test_folder_scan_worker_reports_missing_folder_without_creating_progress(queue_store, tmp_path):
+    import importlib
+
+    _, factory = queue_store
+    scanner = importlib.import_module("src.queues.folder_scan_queue")
+    missing_folder = tmp_path / "not-created"
+
+    assert scanner.start_folder_scanner_task.call_local(str(missing_folder)) is False
+    with factory() as db:
+        assert db.query(models.FolderScanner).count() == 0
+
+
+def test_folder_scan_progress_row_exists_before_enumeration_and_tracks_queue_admission(
+    queue_store, monkeypatch, tmp_path
+):
+    import importlib
+
+    _, factory = queue_store
+    scanner = importlib.import_module("src.queues.folder_scan_queue")
+    monkeypatch.setattr(scanner, "SessionLocal", factory)
+    monkeypatch.setattr(scanner, "check_if_file_is_image", lambda path: path.endswith(".jpg"))
+    monkeypatch.setattr(scanner, "generate_file_hash", lambda _path: "scan-hash")
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    (folder / "scan.jpg").write_bytes(b"scan image")
+
+    def walk_after_start(path):
+        with factory() as db:
+            progress = db.query(models.FolderScanner).filter_by(path=str(folder)).one()
+            assert progress.total_steps == -1
+            assert progress.scanned_steps == 0
+        return [(path, [], ["scan.jpg"])]
+
+    monkeypatch.setattr(scanner.os, "walk", walk_after_start)
+
+    assert scanner.start_folder_scanner_task.call_local(str(folder)) is True
+
+    with factory() as db:
+        progress = db.query(models.FolderScanner).filter_by(path=str(folder)).one()
+        assert (progress.total_steps, progress.scanned_steps) == (1, 1)
+        run = db.query(models.PipelineRun).filter_by(source="scanner").one()
+        assert run.status == "queued"
 
 
 def _claim_in_separate_process(database_url):

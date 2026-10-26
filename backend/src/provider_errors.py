@@ -6,10 +6,11 @@ from fastapi import HTTPException
 
 BILLING_DETAIL = (
     "The AI provider reports depleted prepayment credits or missing billing. "
-    "Top up the prepay balance or enable billing, or create a new API key in a new "
-    "Free Tier project (for Google: AI Studio -> Projects -> Create API key)."
+    "Review the project's billing and tier in Google AI Studio. For free-tier use, "
+    "choose a project eligible for the Gemini API free tier and verify its model-specific "
+    "limits there; otherwise enable billing or add credits."
 )
-QUOTA_DETAIL = "AI API rate limit or quota exceeded. Wait a moment and retry, or check your plan's limits."
+QUOTA_DETAIL = "AI API rate limit or quota exceeded. Retry after the suggested wait, or check your project's model limits."
 AUTH_DETAIL = "API key is invalid or missing. Check your settings on the Models page."
 NOT_FOUND_GOOGLE = (
     "Model not found. Check the model name on the Models page - "

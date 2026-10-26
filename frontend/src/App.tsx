@@ -7,6 +7,7 @@ import { SetupWizard } from './pages/SetupWizard'
 import { TesseractBanner, TesseractStatus } from './components/ui/TesseractBanner'
 import { PipelineWarningBanner } from './components/ui/PipelineWarningBanner'
 import { EmbeddingReindexBanner } from './components/ui/EmbeddingReindexBanner'
+import { FirstRunOnboarding } from './components/onboarding/FirstRunOnboarding'
 import { getBaseUrl } from './api/base'
 import { getSettings } from './api/client'
 import './styles/global.css'
@@ -73,6 +74,7 @@ export default function App() {
             <TesseractBanner status={tesseractStatus} />
             <PipelineWarningBanner />
             <EmbeddingReindexBanner />
+            <FirstRunOnboarding enabled={mode === 'app'} />
             <Header
                 sidebarState={sidebarState}
                 onToggleSidebar={cycleSidebar}

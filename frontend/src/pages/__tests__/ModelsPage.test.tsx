@@ -154,6 +154,76 @@ describe('ModelsPage i18n', () => {
         expect(await screen.findByText(/Выберите модель для каждой функции/)).toBeInTheDocument()
     })
 
+    it('warns beside remote OCR and labels its provider key as required', async () => {
+        server.use(
+            http.get('http://localhost:8000/api/models/', () => HttpResponse.json([
+                { id: 1, type: 'ocr', mode: 'local', model_name: 'easyocr' },
+            ])),
+        )
+        render(<MemoryRouter><ModelsPage /></MemoryRouter>)
+
+        const ocr = (await screen.findByText('OCR (text extraction)')).closest('.model-card') as HTMLElement
+        fireEvent.change(within(ocr).getAllByRole('combobox')[0], { target: { value: 'remote' } })
+        expect(within(ocr).getByRole('alert')).toHaveTextContent(/personal information.*verbatim text.*third-party/i)
+        expect(within(ocr).getByText('API key (required)')).toBeInTheDocument()
+    })
+
+    it('localizes the remote OCR warning and hides it for local OCR', async () => {
+        i18n.changeLanguage('ru')
+        server.use(
+            http.get('http://localhost:8000/api/models/', () => HttpResponse.json([
+                { id: 1, type: 'ocr', mode: 'remote', model_name: 'gpt-4o-mini', model_provider: 'openai', api_key: 'test-key' },
+            ])),
+        )
+        const remote = render(<MemoryRouter><ModelsPage /></MemoryRouter>)
+        expect(await screen.findByText(/личные данные.*точный текст.*сторонний провайдер/i)).toBeInTheDocument()
+        remote.unmount()
+
+        server.use(
+            http.get('http://localhost:8000/api/models/', () => HttpResponse.json([
+                { id: 1, type: 'ocr', mode: 'local', model_name: 'easyocr' },
+            ])),
+        )
+        render(<MemoryRouter><ModelsPage /></MemoryRouter>)
+        const ocr = (await screen.findByText('OCR (распознавание текста)')).closest('.model-card') as HTMLElement
+        expect(within(ocr).queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('shows a required key for auto-detect providers and hides it for keyless providers', async () => {
+        server.use(
+            http.get('http://localhost:8000/api/models/', () => HttpResponse.json([
+                { id: 1, type: 'vision', mode: 'remote', model_name: 'gpt-4o-mini', api_key: '' },
+                { id: 2, type: 'chat', mode: 'remote', model_name: 'qwen3-vl:2b-instruct', model_provider: 'ollama' },
+                { id: 3, type: 'translator', mode: 'remote', model_name: '', model_provider: 'libretranslate', url: 'http://localhost:5000' },
+            ])),
+        )
+        render(<MemoryRouter><ModelsPage /></MemoryRouter>)
+
+        const vision = (await screen.findByText('Vision (photo descriptions)')).closest('.model-card') as HTMLElement
+        const chat = screen.getByText('Chat (AI agent)').closest('.model-card') as HTMLElement
+        const translator = screen.getByText('Translator (description language)').closest('.model-card') as HTMLElement
+        expect(within(vision).getByText('API key (required)')).toBeInTheDocument()
+        expect(within(chat).queryByLabelText(/API key/i)).not.toBeInTheDocument()
+        expect(within(translator).queryByLabelText(/API key/i)).not.toBeInTheDocument()
+    })
+
+    it('opens Gemini key help on the Models page when the key is empty', async () => {
+        server.use(
+            http.get('http://localhost:8000/api/models/', () => HttpResponse.json([
+                { id: 1, type: 'chat', mode: 'remote', model_name: 'gemini-3.5-flash-lite', model_provider: 'google_genai', api_key: '' },
+            ])),
+        )
+        render(<MemoryRouter><ModelsPage /></MemoryRouter>)
+
+        const chatHeading = await screen.findByText('Chat (AI agent)')
+        const chat = chatHeading.closest('.model-card') as HTMLElement
+        fireEvent.click(within(chat).getByRole('button', { name: /google.*key/i }))
+        const dialog = await screen.findByRole('dialog')
+        expect(within(dialog).getByRole('link', { name: 'Open AI Studio API keys' }))
+            .toHaveAttribute('href', 'https://aistudio.google.com/api-keys')
+        expect(within(dialog).getByText(/project.*limits|limits.*project/i)).toBeInTheDocument()
+    })
+
 
     it('hides local model mode and shows a Windows notice on Windows', async () => {
         Object.defineProperty(window, 'electronAPI', {

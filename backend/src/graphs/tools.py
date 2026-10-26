@@ -49,8 +49,13 @@ class SearchMetadataArgs(BaseModel):
 
 
 def _serialize_photos(photos: list) -> str:
-    """Serialize a list of ORM Photo objects to a JSON string."""
-    result = [Photo.model_validate(p).model_dump_json() for p in photos]
+    """Serialize photos for the agent without disclosing original directories."""
+    result = [
+        Photo.model_validate(photo)
+        .model_copy(update={"file_path": Path(photo.file_path).name})
+        .model_dump_json()
+        for photo in photos
+    ]
     return "[" + ",".join(result) + "]"
 
 
@@ -192,7 +197,7 @@ def get_photo_details(photo_id: int) -> str:
         p = get_photo_by_id(db, photo_id)
         if not p:
             return f"Photo with ID {photo_id} not found."
-        photo_schema = Photo.model_validate(p)
+        photo_schema = Photo.model_validate(p).model_copy(update={"file_path": Path(p.file_path).name})
         return "[" + photo_schema.model_dump_json() + "]"
     finally:
         db.close()

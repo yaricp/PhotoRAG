@@ -346,3 +346,5 @@ class PipelineQueueEntry(Base):
     retry_task_name = Column(String, nullable=True)
     retry_task_names = Column(Text, nullable=True)
     clear_outputs = Column(Boolean, nullable=False, default=False)
+    available_at = Column(DateTime, nullable=True)
+    quota_retry_attempts = Column(Integer, nullable=False, default=0)

@@ -40,7 +40,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from src.db_service import get_all_settings, set_setting
-from src.models import AppSetting, Base
+from src.models import AppSetting, Base, Photo
 
 
 @pytest.fixture
@@ -98,6 +98,15 @@ def test_api_get_settings_returns_200(client):
         resp = client.get("/api/settings/")
     assert resp.status_code == 200
     assert "default_folder" in resp.json()
+
+
+def test_photo_api_preserves_full_path_for_local_ui(client):
+    photo = Photo(id=17, hash="private-photo", file_path="/Users/alex/Photos/office.jpg")
+    with patch("src.main.get_photo_by_id", return_value=photo), patch("src.main.get_photo_is_trash", return_value=False):
+        response = client.get("/api/photos/17")
+
+    assert response.status_code == 200
+    assert response.json()["file_path"] == "/Users/alex/Photos/office.jpg"
 
 
 def test_api_put_setting_updates_value(client):

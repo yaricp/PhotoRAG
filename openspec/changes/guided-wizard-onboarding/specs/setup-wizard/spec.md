@@ -66,14 +66,14 @@ When the detected machine cannot comfortably run local models (low available RAM
 
 ### Requirement: Wizard guides API-key acquisition step by step and validates the key
 
-Where a cloud provider key is required, the wizard SHALL show a short link that opens a modal with numbered step-by-step instructions for obtaining the key from the provider's website (including the recommendation to create the key in a new project for Google AI Studio), SHALL note that existing keys can be pasted and that limits attach to the key's project, and SHALL validate the entered key with a minimal test request reporting the outcome in plain language.
+Where a cloud provider key is required, the wizard SHALL show a short link that opens a modal with numbered step-by-step instructions for obtaining the key from the provider's website, SHALL note that existing keys can be pasted and that Google limits and eligibility attach to the key's project, and SHALL validate a Gemini key only after an explicit user action with a minimal test request reporting the outcome in plain language. The guide SHALL NOT assume a fixed key format or require creating a new project.
 
 #### Scenario: User does not have a key yet
 
 - **WHEN** a user without a key opens the key-entry step for Google Gemini
 - **THEN** the field shows a short localized link ("How to get a free Google key") that opens a modal
-- **AND** the modal contains the numbered steps: open aistudio.google.com/api-keys and sign in, click "Create API key", choose "Create API key in new project", copy the key (starts with AIza, 39 characters), paste it below
-- **AND** the modal warns that legacy project keys may have zero quotas or billing blocks
+- **AND** the modal contains numbered steps to open aistudio.google.com/api-keys, sign in, select/create/import a Google Cloud project, create a key for that project, and paste it below
+- **AND** the modal explains that project/model limits and free-tier eligibility vary, managed Workspace policies may require an administrator, and API keys must be treated as passwords
 
 #### Scenario: User already has existing keys
 
@@ -83,12 +83,12 @@ Where a cloud provider key is required, the wizard SHALL show a short link that 
 #### Scenario: Key validation succeeds
 
 - **WHEN** the user pastes a key and the wizard performs a minimal test request
-- **THEN** a success message confirms the key works and the free tier is available
+- **THEN** a success message confirms Google accepted the test request and explicitly does not infer free-tier eligibility
 
 #### Scenario: Key validation fails with a billing error
 
 - **WHEN** the test request returns a billing/credit error (402)
-- **THEN** the step explains the project's billing state and repeats the "create a key in a new project" instruction
+- **THEN** the step explains that the project's billing or tier should be reviewed, including eligibility and model-specific limits
 
 #### Scenario: User defers key entry
 
