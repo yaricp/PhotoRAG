@@ -43,7 +43,15 @@
     "confirmArchiveMessage": "The photos will be marked as archived.",
     "confirmDeleteTitle": "Delete {{count}} photo{{plural}}?",
     "confirmDeleteMessage": "The files will be permanently removed from disk.",
-    "title": "Agent AI"
+    "title": "Agent AI",
+    "errors": {
+      "401": "The API key is invalid or missing. Check it on the Models page.",
+      "402": "The provider reports depleted prepayment credits or missing billing. Top up the balance or use a Free Tier project key.",
+      "404": "The model was not found. Check the model name on the Models page.",
+      "429": "Rate limit or quota exceeded. Please try again later.",
+      "ollamaModelNotInstalled": "Ollama model ‘{{model}}’ is not installed. Run ‘ollama pull {{model}}’ or download it from Ollama Models.",
+      "unknownModel": "the configured model"
+    }
   },
   "photoDetail": {
     "back": "← Back",

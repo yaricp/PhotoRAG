@@ -7,6 +7,24 @@ import type {
 
 export const MODEL_CONFIGS_CHANGED_EVENT = 'photorag:model-configs-changed'
 
+export class ApiError extends Error {
+    readonly status: number
+    readonly code?: string
+    readonly modelName?: string
+
+    constructor(status: number, message: string, code?: string, modelName?: string) {
+        super(message)
+        this.name = 'ApiError'
+        this.status = status
+        this.code = code
+        this.modelName = modelName
+    }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     const base = await getBaseUrl()
     const res = await fetch(`${base}${path}`, {
@@ -14,9 +32,19 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
         ...init,
     })
     if (!res.ok) {
-        let detail: string | undefined
-        try { detail = (await res.json()).detail } catch { /* ignore */ }
-        throw new Error(detail ?? `API error ${res.status}: ${path}`)
+        let responseBody: unknown
+        try { responseBody = await res.json() } catch { /* ignore */ }
+        const detail = isRecord(responseBody) ? responseBody.detail : undefined
+        const structured = isRecord(detail) ? detail : undefined
+        let message = `API error ${res.status}: ${path}`
+        if (typeof detail === 'string' && detail.length > 0) {
+            message = detail
+        } else if (typeof structured?.message === 'string' && structured.message.length > 0) {
+            message = structured.message
+        }
+        const code = typeof structured?.code === 'string' ? structured.code : undefined
+        const modelName = typeof structured?.model_name === 'string' ? structured.model_name : undefined
+        throw new ApiError(res.status, message, code, modelName)
     }
     return res.json() as Promise<T>
 }

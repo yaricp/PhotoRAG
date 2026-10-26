@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { sendChat, undoLastAction, archivePhotos, deletePhoto, getSystemStatus } from '@/api/client'
+import { sendChat, undoLastAction, archivePhotos, deletePhoto, getSystemStatus, ApiError } from '@/api/client'
 import { photoThumbnailUrl } from '@/api/images'
 import type { Photo } from '@/types/api'
 import { Spinner } from '@/components/ui/Spinner'
@@ -168,7 +168,16 @@ export function ChatPage() {
             setChatReady(true)
             stopPolling()
         } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Unknown error'
+            let msg: string
+            if (err instanceof ApiError && err.code === 'OLLAMA_MODEL_NOT_INSTALLED') {
+                msg = t('chat.errors.ollamaModelNotInstalled', { model: err.modelName ?? t('chat.errors.unknownModel') })
+            } else if (err instanceof ApiError && err.code === 'MODEL_NOT_FOUND') {
+                msg = t('chat.errors.404')
+            } else if (err instanceof ApiError && [401, 402, 404, 429].includes(err.status)) {
+                msg = t(`chat.errors.${err.status}`)
+            } else {
+                msg = err instanceof Error ? err.message : 'Unknown error'
+            }
             addMessage({ role: 'assistant', content: `⚠️ ${msg}` })
         } finally {
             setLoading(false)

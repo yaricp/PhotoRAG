@@ -40,3 +40,4 @@ frontend/resources/python/
 frontend/dist-electron/
 frontend/resources/MyIcon.iconset/
 frontend/out/
+backend/ollama-inference.lock

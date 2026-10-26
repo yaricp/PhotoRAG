@@ -603,26 +603,17 @@ async def chat_with_agent_endpoint(request: ChatRequest) -> ChatResponse:
                 f"[chat] Corrupted checkpoint for thread {thread_id!r}, retrying with fresh thread {fresh_id!r}: {exc}"
             )
             result, thread_id = await _invoke(fresh_id)
-        elif "insufficient_quota" in exc_str or "rate_limit" in exc_str or "429" in exc_str:
-            raise HTTPException(
-                status_code=429,
-                detail="AI API quota exceeded. Please check your billing / rate limits.",
-            )
-        elif "not_found" in exc_str or "404" in exc_str or "is not found" in exc_str:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"Model not found: {exc}. "
-                    "Check the model name on the Models page — "
-                    "for Google Gemini use e.g. 'gemini-2.0-flash' or 'gemini-1.5-flash-latest'."
-                ),
-            )
-        elif "401" in exc_str or "authentication" in exc_str or "invalid api key" in exc_str:
-            raise HTTPException(
-                status_code=502,
-                detail="API key is invalid or missing. Please check your settings on the Models page.",
-            )
         else:
+            from src.provider_errors import _model_config_for_role, classify_provider_error
+
+            config = _model_config_for_role("chat") or {}
+            classified = classify_provider_error(
+                exc,
+                config.get("model_provider"),
+                model_name=config.get("model_name"),
+            )
+            if classified is not None:
+                raise classified from exc
             raise
 
     last_msg = result["messages"][-1]
@@ -768,14 +759,17 @@ def update_model_endpoint(config_type: str, request: AIModelConfigUpdate, db: Se
         db.rollback()
         raise
 
-    # When switching to local, trigger eager loading immediately
+    # Reset the cached instance on every successful save so the new settings
+    # apply to the next request in every mode (fix: remote saves used to keep
+    # serving the old client until app restart).
+    from src.ai.registry import registry as _registry
+
+    _registry.reset_model(config_type)
+
     if request.mode == "local":
         import threading
 
         if config_type == "chat":
-            from src.ai.registry import registry as _registry
-
-            _registry.reset_model("chat")
             threading.Thread(target=_eager_load_chat_model, name="chat-warmup", daemon=True).start()
         elif config_type == "vision":
             from src.queues.vision_queue import warmup_vision_model
