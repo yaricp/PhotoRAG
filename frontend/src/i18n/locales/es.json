@@ -34,6 +34,7 @@
     "selected": "{{count}} de {{total}} seleccionado",
     "archive": "Archivar",
     "delete": "Eliminar",
+    "firstMessagePreparation": "PhotoRAG preparará el modelo de chat local cuando envíes tu primer mensaje.",
     "warming": "El modelo de IA todavía se está iniciando. El primer mensaje puede tardar un momento.",
     "placeholder": "Pregunta algo sobre tus fotos...",
     "undo": "↩ Deshacer",
@@ -259,10 +260,12 @@
     "presetQuestions": {
       "title": "¿Cómo puede PhotoRAG procesar tus fotos?",
       "subtitle": "Tus respuestas ayudan a elegir una configuración inicial. Podrás cambiar los modelos y proveedores después.",
+      "localPhotosBlocked": "El procesamiento de fotos en este equipo no está disponible por ahora. Las dos opciones que conservan las fotos en el equipo lo necesitan.",
+      "retryLocal": "Reintentar la configuración local",
       "privacyTitle": "¿Dónde puede PhotoRAG procesar tus datos?",
       "privacy": {
         "local": "Mantener todo el procesamiento en este equipo",
-        "derivedText": "Mantener las fotos en local; permitir que ciertos textos usen servicios en la nube",
+        "derivedText": "Los archivos de las fotos se quedan en este equipo. Las descripciones, el texto reconocido y datos como la fecha o la ubicación pueden enviarse a servicios externos de IA.",
         "cloud": "Permitir que ciertas fotos y textos usen servicios en la nube"
       },
       "providersTitle": "¿Qué claves API de proveedores ya tienes?",
@@ -274,13 +277,6 @@
         "deepl": "DeepL",
         "none": "Ninguna — todavía no tengo claves API",
         "later": "Lo decidiré más tarde"
-      },
-      "purposeTitle": "¿Para qué usarás PhotoRAG?",
-      "purpose": {
-        "personal": "Biblioteca personal de fotos",
-        "documents": "Fotos de documentos y texto",
-        "work": "Trabajo o negocio",
-        "mixed": "Una combinación de uso personal y laboral"
       },
       "back": "Atrás",
       "continue": "Continuar"
@@ -317,10 +313,23 @@
       "recommendation": "Recomendada para ti",
       "compare": "Comparar todas las opciones",
       "choose": "Elegir {{name}}",
+      "runningOllama": "Ollama ya está en ejecución. PhotoRAG reutilizará los modelos instalados y descargará los que falten para empezar.",
+      "chooseButton": "Elegir",
       "back": "Atrás",
       "unavailable": "No es adecuada para este equipo",
       "ollamaRequired": "Ollama debe estar instalada y en ejecución para esta opción.",
       "ramRequired": "Se recomiendan al menos {{ram}} GB de memoria para esta opción.",
+      "ollamaImageTest": "Probar el procesamiento de fotos",
+      "ollamaImageTesting": "Preparando y probando el modelo…",
+      "ollamaImageHint": "La prueba usa una imagen de muestra en este equipo. Puede ser necesario descargar un modelo primero.",
+      "ollamaImageFailed": "PhotoRAG no pudo procesar la imagen de prueba. Puedes reintentar o volver a las opciones de privacidad.",
+      "pauseSetup": "Guardar y continuar más tarde",
+      "setupPaused": "Configuración pausada",
+      "setupPausedBody": "Se guardaron tus respuestas. PhotoRAG volverá a comprobar el equipo cuando continúes. Ya puedes cerrar la ventana.",
+      "resumeSetup": "Reanudar la configuración",
+      "checkpointError": "PhotoRAG no pudo guardar este paso. Puedes reintentar sin cerrar la ventana.",
+      "recheckOllama": "Volver a comprobar Ollama",
+      "privacyChoiceNote": "Para permitir el envío de más datos, vuelve a la configuración de privacidad.",
       "cloudChoiceNote": "Ninguna opción coincide por completo con estas preferencias. Compara las opciones: la nube recibe las fotos seleccionadas.",
       "windowsLocalNotice": "La versión de Windows no incluye modelos locales integrados. Instala Ollama para procesar en local o elige abajo una opción en la nube claramente identificada.",
       "installOllama": "Instalar Ollama",
@@ -363,6 +372,16 @@
         "title": "OpenAI en la nube",
         "description": "Usa los servicios en la nube de OpenAI para las tareas compatibles. Pueden aplicarse condiciones y cargos del proveedor."
       }
+    },
+    "firstRunFolders": {
+      "title": "Carpetas para tus fotos",
+      "description": "Al iniciarse, PhotoRAG moverá las fotos nuevas a la carpeta de destino y las ordenará por fecha. Las fotos que ya estén en la carpeta de entrada se quedarán donde están.",
+      "incomingPrompt": "Elige la carpeta donde pondrás las fotos para procesarlas.",
+      "storagePrompt": "Elige la carpeta donde se guardarán tus fotos ordenadas.",
+      "chooseIncoming": "Elegir carpeta de entrada",
+      "chooseStorage": "Elegir carpeta de destino",
+      "overlap": "Elige dos carpetas separadas. Ninguna puede estar dentro de la otra.",
+      "error": "No se pudieron elegir o guardar las carpetas. Inténtalo de nuevo."
     },
     "folderWorkflow": {
       "title": "Elige cómo usar las carpetas",
@@ -442,6 +461,9 @@
       "nllbNotice": "⚠️ NLLB-200 (modelo de traducción) está licenciado bajo CC BY-NC 4.0 — solo uso no comercial. Para uso comercial, cambia a una API de traducción remota en el siguiente paso."
     },
     "stepModelConfig": {
+      "preparationTitle": "Preparando la configuración",
+      "providerKey": "Clave de API de {{provider}}",
+      "deferProviderKey": "Puedes añadir la clave más tarde en Modelos. Las funciones de este servicio estarán disponibles al conectarlo.",
       "title": "Configurar modelos de IA",
       "subtitle": "Elige cómo ejecutar cada función: modelo local integrado, Ollama local o API en la nube.",
       "loadingModels": "Cargando configuraciones de modelos…",
@@ -489,7 +511,7 @@
       "remoteClipHint": "CLIP remoto usa un LLM de visión para clasificar etiquetas. Puedes reusar tu modelo de visión.",
       "deepLHint": "Ingresa tu clave API de DeepL. El nombre del modelo no se usa.",
       "similarityThreshold": "Umbral de similitud",
-      "similarityHint": "Umbral de distancia L2 — menor es más estricto. Deja vacío para escala automática.",
+      "similarityHint": "Un valor menor hace la búsqueda más estricta. Deja el campo vacío para el filtrado automático del modelo.",
       "suggestions": "Sugerencias:",
       "localPlaceholder": "ej. Qwen/Qwen2-VL-2B-Instruct",
       "remotePlaceholder": "ej. gpt-4o-mini",
@@ -531,6 +553,16 @@
     }
   },
   "onboarding": {
+    "addPhotosTitle": "Añade tus primeras fotos",
+    "addPhotosBody": "Copia o mueve una o más fotos a la carpeta de entrada ({{path}}). PhotoRAG las moverá a la carpeta de destino y las ordenará por fecha. Luego pulsa Continuar.",
+    "continuePrompt": "Continuar",
+    "resultsHintTitle": "Procesamiento y resultados",
+    "activePhotosBody": "PhotoRAG está procesando tus fotos. Consulta el progreso en Procesamiento. Los resultados aparecerán en Galería.",
+    "resultsHintBody": "Consulta el progreso en Procesamiento. Los resultados aparecen en Galería a medida que se procesan las fotos.",
+    "gotIt": "Entendido",
+    "openTour": "Visita guiada",
+    "watcherUnavailableTitle": "La carpeta de entrada no está activa",
+    "watcherUnavailableBody": "Comprueba la carpeta de entrada en la página Carpetas antes de añadir fotos.",
     "previewEyebrow": "Primera ejecución",
     "previewTitle": "Mira cómo cobran vida tus fotos",
     "previewBody": "Esta es la pestaña Procesamiento: muestra el progreso en directo. Más adelante podrás controlar el procesamiento desde aquí. Esta vista demuestra cómo PhotoRAG trabaja con tus fotos.",
@@ -552,6 +584,26 @@
     "finishTour": "Terminar recorrido",
     "saveError": "No se pudo guardar el progreso de la introducción. Inténtalo de nuevo.",
     "tour": {
+      "gallery": {
+        "title": "Consulta fotos en Galería",
+        "body": "Filtra tu biblioteca por fecha, etiqueta, categoría o ubicación."
+      },
+      "processing": {
+        "title": "Sigue el procesamiento",
+        "body": "Cambia entre tareas activas y terminadas para consultar el avance de tus fotos."
+      },
+      "folders": {
+        "title": "Configura las carpetas de fotos",
+        "body": "Elige dónde añadir fotos y dónde debe guardarlas PhotoRAG."
+      },
+      "models": {
+        "title": "Elige los modelos de PhotoRAG",
+        "body": "Aquí puedes cambiar los modelos de análisis, búsqueda y chat."
+      },
+      "settings": {
+        "title": "Ajusta la aplicación",
+        "body": "Cambia el idioma o la carpeta predeterminada y vuelve a iniciar este recorrido desde Ajustes."
+      },
       "semanticSearch": {
         "title": "Busca por significado",
         "body": "Describe una escena, un objeto o un momento con tus propias palabras para encontrar fotos relacionadas."
@@ -716,7 +768,28 @@
     "ollamaDownloadError": "El modelo de Ollama no está listo: {{error}}. Corrige el problema y guarda de nuevo para reintentar.",
     "modelLoading": "cargando en segundo plano. Las actualizaciones de estado se muestran en esta página.",
     "modelRemote": "ahora usa la API remota.",
-    "reindexNeeded": "El modelo de embedding cambió — todas las fotos deben re-indexarse. Ejecute el pipeline de nuevo en sus carpetas de fotos.",
+    "indexHeading": "Índices de búsqueda",
+    "indexActive": "Activo",
+    "indexSaved": "Guardado",
+    "indexCount": "{{indexed}} de {{total}} fotos",
+    "indexUnknown": "Modelo desconocido ({{id}})",
+    "indexActions": "Acciones de índice para {{model}}",
+    "indexRebuild": "Reconstruir índice",
+    "indexDelete": "Eliminar índice",
+    "indexCancel": "Cancelar",
+    "indexConfirm": "Confirma la acción del índice",
+    "indexConfirmRebuild": "PhotoRAG reconstruirá el índice para {{total}} fotos a partir de los datos guardados. La búsqueda seguirá disponible.",
+    "indexConfirmDelete": "¿Eliminar el índice de {{model}}? Se conservan las fotos, las descripciones y las etiquetas. Si vuelves a elegir este modelo, se reconstruirá su índice.",
+    "indexRebuilding": "Reconstruyendo la búsqueda: {{rebuilt}} de {{total}} fotos.",
+    "indexRebuildFailed": "No se pudo reconstruir. El índice anterior sigue disponible.",
+    "indexLoadError": "No se pudieron cargar los índices de búsqueda.",
+    "reindexNeeded": "Las fotos sin vectores se añaden automáticamente a la cola de indexación.",
+    "reindexCoverage": "Indexando la búsqueda: {{indexed}} de {{total}} fotos.",
+    "reindexChecking": "Comprobando el índice de búsqueda…",
+    "reindexReady": "La búsqueda está lista.",
+    "reindexIncomplete": "Índice de búsqueda incompleto: {{indexed}} de {{total}} fotos.",
+    "reindexFailed": "Fotos con errores: {{count}}.",
+    "reindexDismiss": "Ocultar estado de indexación",
     "gotIt": "Entendido",
     "status": {
       "ready": "Listo",

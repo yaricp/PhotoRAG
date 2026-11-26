@@ -83,6 +83,30 @@ Vector indexes belonging to models that are no longer the active configuration S
 - **THEN** that model's vector table and its mapping rows are deleted
 - **AND** the active model's index is unaffected
 
+### Requirement: Saved indexes are managed from Models settings
+
+The Models settings SHALL provide a collapsed-by-default Search indexes section beneath the embedding model settings. When expanded, each index SHALL show its provider and model, whether it is active or saved, and its indexed versus eligible photo count. The active index SHALL also display search readiness or current rebuild progress. Model selection SHALL remain in the embedding model settings.
+
+#### Scenario: User opens index management
+
+- **WHEN** the user expands Search indexes
+- **THEN** the active index and saved indexes are listed with their counts
+- **AND** the active row offers Rebuild index and saved rows offer Delete index in their row menus
+
+#### Scenario: User rebuilds the active index
+
+- **WHEN** the user confirms Rebuild index after seeing how many photos will be processed from stored data
+- **THEN** the system recomputes all eligible vectors in the background and shows rebuilt-versus-eligible progress
+- **AND** search continues using the current index during the rebuild
+- **AND** the replacement becomes active atomically after successful completion
+- **AND** if rebuilding fails, the current index remains available and the UI reports the failure
+
+#### Scenario: User reviews deletion of a saved index
+
+- **WHEN** the user selects Delete index for a saved index
+- **THEN** the confirmation identifies the model and explains that photos, descriptions and tags are preserved and the index will be rebuilt if the model is selected again
+- **AND** deletion occurs only on confirmation and only if the index is still inactive
+
 ### Requirement: Existing single-table installations migrate without data loss where possible
 
 On upgrade from the single-table vector index, the system SHALL migrate the existing vectors and mappings to the per-model scheme, attributing them to the embedding model that produced them, and SHALL surface any photos that lose index coverage as part of the active index's coverage count so the user can rebuild.

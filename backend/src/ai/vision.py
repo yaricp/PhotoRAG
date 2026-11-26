@@ -6,6 +6,7 @@ from transformers import AutoProcessor, Qwen2VLForConditionalGeneration
 
 from src.ai.prompts import get_prompt
 from src.config import Vision_Settings as ML_Settings
+from src.image_preproc import fit_image
 
 
 class QwenVisionGenerator:
@@ -19,7 +20,9 @@ class QwenVisionGenerator:
     RESIZE_FOR_DETECTION = settings.RESIZE_FOR_DETECTION
     MODEL_ID = settings.VISION_DESCRIBER_MODEL
 
-    def __init__(self):
+    def __init__(self, model_name: str | None = None):
+        if model_name:
+            self.MODEL_ID = model_name
         self.processor = None
         self.model = None
         if torch.cuda.is_available():
@@ -49,12 +52,9 @@ class QwenVisionGenerator:
         # from qwen_vl_utils import process_vision_info
         self.load()
 
-        image = Image.open(file_path).convert("RGB")
-
-        if prompt_key == "describe_scene":
-            image = image.resize(self.RESIZE_FOR_DESCRIPTION)
-        elif prompt_key == "is_document":
-            image = image.resize(self.RESIZE_FOR_DETECTION)
+        budget = max(self.RESIZE_FOR_DETECTION if prompt_key == "is_document" else self.RESIZE_FOR_DESCRIPTION)
+        with Image.open(file_path) as source:
+            image = fit_image(source, budget).convert("RGB")
 
         # Fetch prompt fresh from DB on every call (no cache)
         try:

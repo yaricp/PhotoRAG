@@ -111,7 +111,7 @@ def _build_langchain_vision_model(
     return ChatOpenAI(**kwargs)
 
 
-async def _call_remote_vision(cfg: dict, file_path: str, prompt_text: str) -> str:
+async def _call_remote_vision(cfg: dict, file_path: str, prompt_text: str, *, document: bool = False) -> str:
     """Call a remote vision-capable LLM with an image and a text prompt."""
     from langchain_core.messages import HumanMessage
 
@@ -120,11 +120,19 @@ async def _call_remote_vision(cfg: dict, file_path: str, prompt_text: str) -> st
     api_key = cfg.get("api_key")
     api_url = cfg.get("url")
 
-    image_b64 = _encode_image_base64(file_path)
+    from src.image_preproc import model_image_url
+    from src.ollama_policy import is_local_ollama
+
+    local_ollama = provider == "ollama" and is_local_ollama(api_url)
+    if document:
+        role = "ollama_document" if local_ollama else "document"
+    else:
+        role = "ollama_vision" if local_ollama else "vision"
+    image_url = await run_in_thread(model_image_url, file_path, role)
     llm = await run_in_thread(_build_langchain_vision_model, provider, model_name, api_key, api_url)
     msg = HumanMessage(
         content=[
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}},
+            {"type": "image_url", "image_url": {"url": image_url}},
             {"type": "text", "text": prompt_text},
         ]
     )
@@ -304,7 +312,7 @@ async def call_vision_model(file_path: str, prompt_key: str) -> str:
             prompt_text = get_prompt(f"vision_analysis.{prompt_key}")
         except KeyError:
             prompt_text = get_prompt("vision_analysis.describe_scene")
-        return await _call_remote_vision(cfg or {}, file_path, prompt_text)
+        return await _call_remote_vision(cfg or {}, file_path, prompt_text, document=prompt_key == "is_document")
 
 
 # ---------------------------------------------------------------------------
@@ -325,7 +333,11 @@ def _apply_embedding_prefix(text: str, model_name: str, purpose: str) -> str:
     return text
 
 
-async def call_embedding_model(text: str, purpose: str = "search") -> list[float]:
+def read_embedding_config() -> dict:
+    return read_model_config_from_db(_DB_PATH, "embedding") or {}
+
+
+async def call_embedding_model(text: str, purpose: str = "search", *, config: dict | None = None) -> list[float]:
     """
     Encode text into a normalised embedding vector.
 
@@ -333,7 +345,7 @@ async def call_embedding_model(text: str, purpose: str = "search") -> list[float
     Returns list[float].
     """
     emb_settings = Embedding_Settings()
-    cfg = read_model_config_from_db(_DB_PATH, "embedding")
+    cfg = read_embedding_config() if config is None else config
     mode = cfg["mode"] if cfg and cfg.get("mode") else getattr(emb_settings, "EMBEDDING_MODE", "local")
     model_name = (cfg and cfg.get("model_name")) or emb_settings.PHOTO_EMBEDDER_MODEL
 
@@ -345,7 +357,7 @@ async def call_embedding_model(text: str, purpose: str = "search") -> list[float
 
         task_id = str(uuid4())
         logger.debug(f"[embedding/{purpose}] Submitting Huey task {task_id}")
-        call_local_embedding_model(task_id, text, purpose)
+        call_local_embedding_model(task_id, text, purpose, model_name)
         raw = await _wait_result(task_id, label=f"embedding/{purpose}")
         result = json.loads(raw)
         logger.debug(f"[embedding/{purpose}] task {task_id}: vector dim={len(result)}")

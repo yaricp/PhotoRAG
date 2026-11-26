@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mkdtemp, writeFile } from 'fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'fs/promises'
+import { createHash } from 'crypto'
+import { stat } from 'fs/promises'
+import { fileURLToPath } from 'url'
 import { tmpdir } from 'os'
 import path from 'path'
 
@@ -14,6 +17,7 @@ vi.mock('electron', () => ({
         })),
         createFromPath: vi.fn(() => ({
             isEmpty: () => false,
+            getSize: () => ({ width: 1200, height: 600 }),
             resize: () => ({
                 isEmpty: () => false,
                 toPNG: () => Buffer.from('fallback thumb data'),
@@ -58,12 +62,19 @@ describe('protocol', () => {
         expect(net.fetch).toHaveBeenCalledWith(`file://${filePath}`)
     })
 
-    it('handler serves a cached thumbnail when thumbnail is requested', async () => {
-        const { nativeImage, protocol, net } = await import('electron')
+    it('replaces older cached icons with thumbnails made from the original pixels', async () => {
+        const { app, nativeImage, protocol, net } = await import('electron')
         const { registerAppProtocol } = await import('../protocol')
         const dir = await mkdtemp(path.join(tmpdir(), 'photorag-source-'))
         const filePath = path.join(dir, 'large photo.jpg')
         await writeFile(filePath, 'source image placeholder')
+        vi.mocked(app.getPath).mockReturnValue(dir)
+        const legacyKey = createHash('sha256')
+            .update(filePath + '\0' + Math.round((await stat(filePath)).mtimeMs) + '\0' + '360x270')
+            .digest('hex')
+        const cacheDir = path.join(dir, 'thumbnail-cache')
+        await mkdir(cacheDir)
+        await writeFile(path.join(cacheDir, legacyKey + '.png'), 'old file icon')
 
         registerAppProtocol()
 
@@ -74,10 +85,14 @@ describe('protocol', () => {
 
         await handler(request)
 
-        expect(nativeImage.createThumbnailFromPath).toHaveBeenCalledWith(filePath, { width: 360, height: 270 })
+        expect(nativeImage.createThumbnailFromPath).not.toHaveBeenCalled()
+        expect(nativeImage.createFromPath).toHaveBeenCalledWith(filePath)
         const fetchedUrl = vi.mocked(net.fetch).mock.calls[0][0]
         expect(fetchedUrl).toMatch(/^file:\/\/\/.*thumbnail-cache.*\.png$/)
-        expect(fetchedUrl).not.toContain(encodeURIComponent('large photo.jpg'))
+        expect(fetchedUrl).not.toContain(legacyKey)
+        expect(await readFile(fileURLToPath(String(fetchedUrl)), 'utf8')).toBe('fallback thumb data')
+        await handler(request)
+        expect(nativeImage.createFromPath).toHaveBeenCalledTimes(1)
     })
 
     it('handler with missing path calls fetch with empty file://', async () => {

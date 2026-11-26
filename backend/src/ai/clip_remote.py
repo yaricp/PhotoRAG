@@ -12,12 +12,13 @@ Design:
 - Propagates provider and invalid-response errors so the pipeline marks the task failed.
 """
 
-import base64
 import json
 import math
 
 from langchain_core.messages import HumanMessage
 from loguru import logger
+
+from src.image_preproc import model_image_url
 
 MAX_TAGS_PER_CALL = 200
 REMOTE_CLIP_MIN_SCORE = 0.5
@@ -41,11 +42,6 @@ Return only the JSON array, with no markdown fences or explanation.
 
 Text to repair:
 {raw}"""
-
-
-def _encode_image_base64(file_path: str) -> str:
-    with open(file_path, "rb") as f:
-        return base64.b64encode(f.read()).decode("utf-8")
 
 
 class RemoteClipTagger:
@@ -97,7 +93,7 @@ class RemoteClipTagger:
         if not candidates:
             return []
 
-        image_b64 = _encode_image_base64(file_path)
+        image_b64 = model_image_url(file_path, "clip")
         prompt = _CLASSIFY_PROMPT.format(
             threshold=self.threshold,
             quality_context=self._format_quality_context(),
@@ -105,7 +101,7 @@ class RemoteClipTagger:
         )
         msg = HumanMessage(
             content=[
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}},
+                {"type": "image_url", "image_url": {"url": image_b64}},
                 {"type": "text", "text": prompt},
             ]
         )

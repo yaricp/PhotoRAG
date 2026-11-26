@@ -46,35 +46,39 @@ Role caps (configurable in `config.py` alongside the existing `RESIZE_FOR_*` set
 **D2. Remote and Ollama paths use the helper; local paths keep their own resize but get fixed.**
 `_call_remote_vision` (`model_services.py:123`), `RemoteClipTagger._classify` (`clip_remote.py:100`), and the Ollama image path route through `prepare_for_model` before base64. Local vision (`ai/vision.py:52-57`) stops stretching to a fixed square: it applies the same aspect-preserving fit (to `RESIZE_FOR_DESCRIPTION`/`RESIZE_FOR_DETECTION` budgets, reinterpreted as **max-side budgets** rather than exact tuples) plus EXIF orientation. Local CLIP is untouched (open_clip's preprocess already bounds it); local OCR is untouched beyond receiving an oriented file.
 
-**D3. One vec0 table per embedding model, named from a validated model slug.**
-Table name: `photo_embeddings_vss_<slug>` where `<slug>` is the lowercased model name with non-`[a-z0-9-]` characters replaced by `-`, truncated to a safe length. Table names cannot be parameterized in SQL, so the slug is derived through a strict whitelist regex and the final name is validated against `^photo_embeddings_vss_[a-z0-9-]+$` before any DDL/DML interpolation. Two models with the same dimension still get separate tables — the index key is **model identity**, not dimension.
+**D3. Each embedding configuration has its own vec0 table.**
+The table name is photo_vec_<sha256>, derived from the model name, runtime, provider and endpoint. Credentials and similarity thresholds are excluded from the identity. Two models with the same dimension use separate tables.
 
-**D4. The embedding map becomes model-scoped; search targets only the active index.**
-`photo_embedding_map` gains a `model_key` column (the same slug) and a `unique(photo_id, model_key)` constraint. `store_photo_embedding` deletes only rows for the same `(photo_id, model_key)` — vectors for other models survive. `search_similar_photos` resolves the active model's slug from the model config, queries `photo_embeddings_vss_<slug>` joined to map rows filtered by `model_key`, and never sees another model's vectors. The `_scaled_threshold` behavior (`vector_db_services.py:200-204`) is preserved per index.
+**D4. The photo ID is the vector row ID.**
+Writes replace the vector for that photo in the selected table. Semantic search uses the same configuration snapshot to encode the query and choose the table. Search uses a cutoff for the active model. Gemini embedding-001 applies an absolute cutoff plus a distance window around the closest candidate. Manual cutoffs take precedence and are restored when switching back to their model.
 
-**D5. An index registry table tracks what exists.**
-A new `embedding_indexes` table: `model_key` (PK), `model_name`, `dimension`, `created_at`, `photo_count` (maintenance cache), `status` (`building` | `ready`). Creation is idempotent; the registry is the source of truth for "which indexes exist" and drives the Models page list and retention UI. On startup, the lifespan cross-checks the registry against `sqlite_master` and repairs drift (missing table → mark not-ready; orphan table → register or drop per policy).
+**D5. Index metadata for retention controls.**
+The automatic indexing path derives the table name from the configuration and checks SQLite for the table. A named registry with counts and timestamps is planned for the index management UI.
 
-**D6. Model switches are non-destructive; dimension no longer triggers destruction.**
-`PUT /api/models/embedding` (`main.py:727+`) no longer calls `rebuild_embeddings_vss`. Instead: ensure the target model's table exists (create via registry); if the index is absent or incomplete, mark it `building` and enqueue background re-embed; the **active** search index is whatever the current config's model points to. Switching back to a model with a `ready` index is instant with no re-embedding. The old `rebuild_embeddings_vss` drop-everything path is retired (kept only behind an explicit "reset index" action, D8).
+**D6. Model switches preserve existing indexes.**
+The model settings and missing-vector jobs commit together. The first successful vector write creates a table using the actual output dimension. A complete target index is available immediately.
 
-**D7. Background re-embed reuses existing photo text and runs through the bounded queue.**
-A bulk action enumerates photos that have a description and lack a vector **in the active index**, and enqueues `final_embedding_task(photo_id)` per photo (`tasks/embedding_tasks.py:75` — it already rebuilds text via `build_photo_text_for_embedding` and stores via `store_photo_embedding`; no vision/CLIP/OCR is re-run). Enqueueing goes through the existing shared admission queue (`pipeline_queue.enqueue_photo_run` / retryable-tasks machinery) so concurrency limits and the Processing view apply unchanged; the run is recorded with a distinct source (e.g. `reindex`) in `PipelineRun.source` (`models.py:296`). Progress is visible on the Processing tab; the Models page shows `indexed/total` for the active index (generalizing the current `reindex-status` endpoint to be per-model).
+**D7. Background indexing uses stored photo text.**
+The bounded queue admits photos with a stored description and a missing vector. Each job rechecks coverage before encoding. The Processing page shows the jobs and the coverage notice shows how many eligible photos are already indexed.
 
-**D8. Retention is explicit, never automatic.**
-Indexes for models no longer configured are **kept**, listed on the Models page with their photo counts, and deletable by the user ("Remove index for model X"). No automatic pruning — a user who switches models back and forth must not lose work implicitly. A "Reset and rebuild" action per index drops the table, clears matching map rows, and re-enqueues re-embed (the explicit successor of today's destructive rebuild).
+**D8. Retention is explicit.**
+Inactive indexes are retained across model switches. A collapsed Search indexes section under the embedding model settings lists each provider and model with active or saved state and coverage. Active rows show readiness or rebuild progress. Row actions require confirmation. Deletion applies only to an inactive index. Rebuilding an active index writes to a separate table and swaps the replacement into use atomically on success. Search continues against the original table while rebuilding and after a rebuild failure.
 
-**D9. Migration maps the legacy table to the pre-change active model.**
-On first startup after upgrade: if `photo_embeddings_vss` exists, read the distinct `model` values from `photo_embedding_map`; pick the model from the current embedding config (falling back to the most frequent value); derive its slug; `ALTER`-rename the legacy table to `photo_embeddings_vss_<slug>`; backfill `model_key` on all map rows; register the index as `ready`. If the map holds multiple models (the mixed-space bug's residue), rows are assigned per their stored `model` value and, where the same `photo_id` appears under several models, only the row matching the active config's model is kept; duplicates are dropped from the map (their vectors become unreachable and are cleaned on next per-photo re-embed). `install.py` creates the registry table for fresh installs; the legacy flat table is no longer created.
+**D9. Legacy migration uses the configuration known at upgrade.**
+The latest valid legacy vector for each photo with a matching recorded model is copied into the active model’s table. The legacy table remains available for recovery. Rows for other model names are retained there because legacy metadata does not identify their providers or endpoints. Missing vectors in the active index follow the normal background indexing path.
 
 **D10. The agent reindex tool converges on the same bulk path.**
 `reindex_photos` (`graphs/tools.py:1548`) keeps its per-ID signature but delegates to the same enqueue mechanism with a `reindex` source, so agent-triggered and UI-triggered rebuilds behave identically (bounded queue, Processing visibility, per-model map writes).
 
 ## Risks / Trade-offs
 
-- **Slug collisions** — two different model names reducing to the same slug (e.g. `My Model_v2` and `my-model-v2`). Mitigation: include a short hash suffix in the slug when a collision is detected at registry time; the registry, not the name, is authoritative.
 - **Disk growth** — each index costs roughly `dimension × 4 bytes × photos` (768-dim × 100k photos ≈ 300 MB). Accepted with explicit retention UI (D8) rather than automatic deletion.
-- **Migration edge cases** — mixed-model map residue (D9) means some photos lose vectors until re-embed; the Models page surfaces this via the per-index count mismatch and offers the bulk rebuild.
+- **Migration coverage** — rows with incomplete legacy model identity stay in the legacy table. The coverage notice reflects any missing vectors in the active index.
 - **EXIF transpose on OCR** — rotating before EasyOCR changes inputs for existing installs; net effect is expected to be positive (sideways text was worse), but it is a behavior change worth a note in release notes.
-- **Re-embed load** — bulk re-embed of a large library against a remote provider costs money and time; it is always user-initiated, bounded by the shared queue, and cancellable through existing pause/interruption mechanics.
-- **Table-name validation bugs** — the strictest failure mode is a rejected (not interpolated) name; tests cover the whitelist and the collision path.
+- **Re-embed load** — switching to a remote provider may incur API costs for missing vectors. The shared queue bounds concurrent work.
+
+## Resize benchmark evidence
+
+See [the local Ollama resize experiment](ollama-resize-benchmark.md) for measured timings and qualitative comparisons. Treat 768 px as a candidate for scene descriptions pending validation with application prompts.
+
+Use a shared task policy across providers. Keep the planned 1536 px cloud description budget and validate 768 px for local Ollama scene descriptions. Allow measured overrides by model or runtime. Built-in models retain their native preprocessing with upright, proportional inputs. OCR retains full resolution.

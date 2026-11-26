@@ -6,7 +6,7 @@ from sqlalchemy import and_, exists, extract, func, text
 from sqlalchemy.orm import Session
 
 from src.config import Main_Settings
-from src.model_services import call_embedding_model, call_translation_model
+from src.model_services import call_embedding_model, call_translation_model, read_embedding_config
 from src.models import (
     AIModelConfig,
     AppSetting,
@@ -34,7 +34,7 @@ from src.models import (
 from src.schemas import AIModelConfigUpdate
 from src.schemas import Photo as PhotoSchema
 from src.utils import generate_file_hash
-from src.vector_db_services import search_similar_photos
+from src.vector_db_services import delete_photo_vectors, embedding_config_dict, embedding_table, search_similar_photos
 
 
 # Registration & Status Helpers (Existing)
@@ -167,10 +167,6 @@ def get_available_dates(
 
 async def get_photos_by_vector(db: Session, request_text: str, k: int) -> List[tuple]:
     """Returns (Photo, distance) pairs sorted by ascending distance (most relevant first)."""
-    import os
-
-    from src.queues.queue_config import read_model_config_from_db
-
     logger.info("Getting photos by vector")
     settings = Main_Settings()
 
@@ -179,13 +175,17 @@ async def get_photos_by_vector(db: Session, request_text: str, k: int) -> List[t
         logger.info("Translating search query to English")
         request_text = await call_translation_model(request_text, backward=True, target_lang=lang)
 
-    embedding = await call_embedding_model(text=request_text, purpose="search")
-
-    db_path = os.path.join(os.getcwd(), "../db.sqlite3")
-    cfg = read_model_config_from_db(db_path, "embedding")
-    similarity_limit = cfg.get("similarity_limit") if cfg else None
-
-    results = search_similar_photos(db=db, query_embedding=embedding, limit=k, similarity_limit=similarity_limit)
+    config = read_embedding_config()
+    embedding = await call_embedding_model(text=request_text, purpose="search", config=config)
+    if embedding_table(config) != embedding_table(read_embedding_config()):
+        return []
+    results = search_similar_photos(
+        db=db,
+        query_embedding=embedding,
+        limit=k,
+        similarity_limit=config.get("similarity_limit"),
+        config=config,
+    )
 
     logger.info(f"Vector search results: {results}")
     pairs = []
@@ -427,15 +427,12 @@ def delete_photo(db: Session, photo_id: int):
     if not photo:
         return None
 
+    delete_photo_vectors(db, photo_id)
     db.query(PhotoEmbedding).filter_by(photo_id=photo_id).delete()
     db.query(PhotoTag).filter_by(photo_id=photo_id).delete()
     db.query(PhotoCategory).filter_by(photo_id=photo_id).delete()
     db.query(ProcessingJob).filter_by(photo_id=photo_id).delete()
     photo.geoposition_id = None
-    try:
-        db.execute(text("DELETE FROM photo_embeddings_vss WHERE rowid = :id"), {"id": photo_id})
-    except Exception:
-        pass  # virtual table may not exist in all environments (e.g. tests)
     db.delete(photo)
 
     db.flush()  # применяет изменения, но не закрывает сессию
@@ -540,8 +537,6 @@ class ModelConfigurationBusyError(ValueError):
 
 
 def update_model_config(db: Session, config_type: str, schema: AIModelConfigUpdate, *, commit: bool = True):
-    from sqlalchemy import text
-
     from src.models import PipelineRun
 
     # Serialize check + save against queue claims in all producer processes.
@@ -553,6 +548,8 @@ def update_model_config(db: Session, config_type: str, schema: AIModelConfigUpda
         )
     config = db.query(AIModelConfig).filter_by(type=config_type).first()
     if config:
+        previous = embedding_config_dict(config) if config_type == "embedding" else None
+        previous_limit = config.similarity_limit
         config.mode = schema.mode
         config.model_name = schema.model_name
         config.url = schema.url
@@ -560,6 +557,38 @@ def update_model_config(db: Session, config_type: str, schema: AIModelConfigUpda
         config.model_provider = schema.model_provider
         config.similarity_limit = schema.similarity_limit
         db.flush()
+        if previous is not None:
+            from src.embedding_indexes import rebuild_info, remember_index
+            from src.pipeline_queue import enqueue_missing_embeddings
+            from src.vector_db_services import migrate_legacy_index
+
+            current = embedding_config_dict(config)
+            remember_index(db, previous)
+            remember_index(db, current)
+            migrate_legacy_index(db, previous)
+            previous_key = embedding_table(previous)
+            current_key = embedding_table(current)
+            if previous != current or previous_limit != schema.similarity_limit:
+                rebuild = rebuild_info(db)
+                if rebuild and rebuild["state"] == "running" and previous_key != current_key:
+                    raise ModelConfigurationBusyError(
+                        "Wait for the search index rebuild to finish before switching models."
+                    )
+            if previous_key != current_key:
+                # Preserve the outgoing override before replacing the active config.
+                key = f"similarity_limit:{previous_key}"
+                row = db.query(AppSetting).filter_by(key=key).first()
+                if previous_limit is None:
+                    if row is not None:
+                        db.delete(row)
+                elif row is None:
+                    db.add(AppSetting(key=key, value=str(previous_limit)))
+                else:
+                    row.value = str(previous_limit)
+                if schema.similarity_limit is None:
+                    saved_limit = get_setting(db, f"similarity_limit:{current_key}")
+                    config.similarity_limit = float(saved_limit) if saved_limit is not None else None
+                enqueue_missing_embeddings(db, current)
         if commit:
             db.commit()
             db.refresh(config)

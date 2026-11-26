@@ -1,18 +1,20 @@
-# PhotoRAG release notes draft
+# PhotoRAG 0.1.6 release notes draft
 
-PhotoRAG now provides clearer photo-processing history and recovery, with queued and active work separated from completed attempts. Users can inspect task outcomes by phase, retry individual failed work, restart eligible unfinished work in bulk, and optionally resume interrupted tasks when the application starts.
+## Setup and onboarding
 
-Ollama setup now includes model discovery and management, with model-aware context handling and clearer guidance for local inference. Photo processing also has stronger safeguards for low-detail and blank images, tag confidence, and near-duplicate detection.
+- First-run setup lets you review detected hardware, choose a privacy preference, and select a recommended configuration. Setup reuses available Ollama models and guides you through checking local image processing.
+- Choose an incoming folder and a storage folder. The interactive app tour highlights actual controls and can be replayed from Settings.
+
+## Search and photo processing
+
+- Search indexes are stored per embedding model. Switching models queues only missing vectors and reuses completed indexes when you switch back.
+- Settings → Models → Search indexes shows coverage and rebuild progress. You can remove an inactive index or rebuild the active one while search continues against the previous index.
+- Gemini search applies stricter relevance filtering. Manual thresholds are saved per model.
+- Gallery previews are generated from original images. On macOS, this also fixes previews for WebP files with misleading extensions.
+- Local Ollama document detection uses a 1536 px limit on the long side. OCR retains original resolution.
 
 ## Platform verification
 
-- **macOS:** All model variants currently supported by PhotoRAG were tested, including local models through Ollama. The checks passed.
-- **Windows:** Only remote model providers were tested. Local model inference is not validated or guaranteed, including through Ollama. The Ollama failure observed during this test occurred in an x64 Windows virtual machine emulated on an Apple Silicon Mac and does not establish behavior on native Windows hardware.
-- **Linux:** The release build provides an x86_64 AppImage. Installation and runtime behavior have not yet been tested on Linux. A Linux ARM64 installer is not included in this release.
-
-## Available installer targets
-
-- macOS universal
-- Windows x64
-- Windows ARM64
-- Linux x86_64 AppImage
+- **macOS:** Clean installation and guided setup passed on an Apple Silicon Mac with 0.1.6-pre8. The universal disk image was verified for Apple Silicon and Intel.
+- **Windows:** The x64 test installer was built and its bundled files checked. Automated tests covered the Windows setup flow, including Ollama checks and recovery. A complete run on native Windows with Ollama remains pending. The release build matrix also includes Windows ARM64.
+- **Linux:** A Linux ARM64 container verified model discovery and image processing through Ollama running on the Mac. A native Linux installation and AppImage runtime check remain pending. The release build matrix includes the Linux x86_64 AppImage.

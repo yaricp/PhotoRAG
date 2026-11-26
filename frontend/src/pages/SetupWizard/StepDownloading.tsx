@@ -4,6 +4,7 @@ import { MODELS, formatSizeMB } from './models'
 
 interface Props {
     selectedModels: Set<string>
+    savedModelNames?: Record<string, string>
     ollamaModels?: Array<{ name: string; url?: string }>
     onDone: () => void
     onBack?: () => void
@@ -14,9 +15,11 @@ interface ModelProgress {
     done: boolean
 }
 
-export function StepDownloading({ selectedModels, ollamaModels = [], onDone, onBack }: Props) {
+export function StepDownloading({ selectedModels, savedModelNames, ollamaModels = [], onDone, onBack }: Props) {
     const { t } = useTranslation()
-    const models = MODELS.filter(m => selectedModels.has(m.id))
+    const models = MODELS.filter(m => selectedModels.has(m.id)).map(model => ({
+        ...model, name: savedModelNames?.[model.id] || model.name,
+    }))
     const uniqueOllamaModels = ollamaModels.filter((model, index, all) =>
         all.findIndex(other => other.name === model.name && other.url === model.url) === index)
     const [progress, setProgress] = useState<Record<string, ModelProgress>>({})
@@ -43,7 +46,7 @@ export function StepDownloading({ selectedModels, ollamaModels = [], onDone, onB
             if (cancelledRef.current || !activeRef.current) return
             const readyIds = new Set(
                 Object.entries(statuses)
-                    .filter(([, s]) => s === 'ready')
+                    .filter(([id, status]) => status === 'ready' && !savedModelNames?.[id])
                     .map(([id]) => id)
             )
 

@@ -3,16 +3,12 @@
 from loguru import logger
 
 from src.ai.prompts import build_photo_text_for_embedding
-from src.config import Database_Settings as _DB_Settings
-from src.config import Embedding_Settings, Main_Settings
+from src.config import Main_Settings
 from src.db.database import SessionLocal
 from src.db_service import get_photo_by_id, get_setting
-from src.model_services import call_embedding_model, call_translation_model
+from src.model_services import call_embedding_model, call_translation_model, read_embedding_config
 from src.pipeline_tracker import mark_task_skipped, run_in_thread, track_task
-from src.vector_db_services import store_photo_embedding
-
-_DB_PATH = _DB_Settings().DATABASE_PATH
-
+from src.vector_db_services import has_embedding, store_photo_embedding
 
 # ---------------------------------------------------------------------------
 # Sync DB helpers — run via asyncio.to_thread to avoid blocking the event loop
@@ -39,20 +35,22 @@ def _read_embedding_input_sync(photo_id: int) -> dict | None:
         db.close()
 
 
-def _save_embedding_sync(photo_id: int, embedding: list[float]) -> None:
-    from src.queues.queue_config import read_model_config_from_db
+def _save_embedding_sync(
+    photo_id: int, embedding: list[float], config: dict, only_missing: bool = False, rebuilding: bool = False
+) -> None:
+    with SessionLocal() as db:
+        store_photo_embedding(db, photo_id, embedding, config, only_missing=only_missing, rebuilding=rebuilding)
 
-    db = SessionLocal()
-    try:
-        cfg = read_model_config_from_db(_DB_PATH, "embedding")
-        model_name = (cfg and cfg.get("model_name")) or Embedding_Settings().PHOTO_EMBEDDER_MODEL
-        store_photo_embedding(db, photo_id, embedding, model_name)
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        db.close()
+
+def _is_missing_sync(photo_id: int, config: dict) -> bool:
+    with SessionLocal() as db:
+        photo = get_photo_by_id(db, photo_id)
+        return bool(
+            photo
+            and not photo.is_archived
+            and (photo.description or "").strip()
+            and not has_embedding(db, photo_id, config)
+        )
 
 
 def _read_doc_input_sync(photo_id: int) -> tuple[bool, str | None]:
@@ -72,15 +70,19 @@ def _read_doc_input_sync(photo_id: int) -> tuple[bool, str | None]:
 # ---------------------------------------------------------------------------
 
 
-async def final_embedding_task(photo_id: int) -> None:
+async def final_embedding_task(photo_id: int, *, only_missing: bool = False, rebuilding: bool = False) -> None:
     """
     Aggregate phase-1 results (description, tags, categories, location)
     into a normalised embedding vector and store it for semantic search.
     """
     logger.info(f"[embedding] Start: photo_id={photo_id}")
     async with track_task(photo_id, "phase_2", "final_embedding_task"):
+        config = read_embedding_config()
+        if only_missing and not await run_in_thread(_is_missing_sync, photo_id, config):
+            mark_task_skipped(photo_id, "phase_2", "final_embedding_task", "No missing vector", required=False)
+            return
         inputs = await run_in_thread(_read_embedding_input_sync, photo_id)
-        if inputs is None:
+        if inputs is None or (rebuilding and not (inputs["description"] or "").strip()):
             mark_task_skipped(photo_id, "phase_2", "final_embedding_task", "Photo missing")
             return
 
@@ -91,10 +93,10 @@ async def final_embedding_task(photo_id: int) -> None:
             location=inputs["location"],
         )
         logger.debug(f"[embedding] Photo {photo_id}: built text for embedding: {photo_text}")
-        embedding = await call_embedding_model(text=photo_text, purpose="save")
+        embedding = await call_embedding_model(text=photo_text, purpose="save", config=config)
         if not embedding:
             raise ValueError("Empty embedding")
-        await run_in_thread(_save_embedding_sync, photo_id, embedding)
+        await run_in_thread(_save_embedding_sync, photo_id, embedding, config, only_missing, rebuilding)
         logger.info(f"[embedding] Photo {photo_id}: vector saved ✓")
 
 
@@ -124,8 +126,9 @@ async def embedding_document_text_task(photo_id: int) -> None:
         doc_text_en = await call_translation_model(ocr_text, backward=True, target_lang=lang)
         if not doc_text_en or not doc_text_en.strip():
             raise ValueError("Empty translated document text")
-        embedding = await call_embedding_model(text=doc_text_en, purpose="save")
+        config = read_embedding_config()
+        embedding = await call_embedding_model(text=doc_text_en, purpose="save", config=config)
         if not embedding:
             raise ValueError("Empty embedding")
-        await run_in_thread(_save_embedding_sync, photo_id, embedding)
+        await run_in_thread(_save_embedding_sync, photo_id, embedding, config)
         logger.info(f"[embedding/doc] Photo {photo_id}: doc vector saved ✓")

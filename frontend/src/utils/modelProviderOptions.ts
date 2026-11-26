@@ -74,7 +74,7 @@ export const LOCAL_MODEL_NAMES: Record<ModelCapability, string> = {
     ocr: 'easyocr',
     embedding: 'nomic-ai/nomic-embed-text-v1.5',
     translator: 'facebook/nllb-200-distilled-600M',
-    chat: 'Qwen/Qwen2.5-Coder-3B-Instruct',
+    chat: 'Qwen/Qwen3-1.7B',
 }
 
 export function changeProcessingMode<T extends { type: string; mode: 'local' | 'remote'; model_name: string; model_provider?: string; url?: string; api_key?: string }>(config: T, choice: string): T {

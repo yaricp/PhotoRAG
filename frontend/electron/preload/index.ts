@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     // Setup wizard — invoke channels
     checkSetupNeeded: () => ipcRenderer.invoke('setup:check-needed'),
+    checkSetupOllamaImage: () => ipcRenderer.invoke('setup:check-ollama-image'),
     getSetupHardware: () => ipcRenderer.invoke('setup:get-hardware'),
     validateGeminiApiKey: (apiKey: string) => ipcRenderer.invoke('setup:validate-gemini-key', { apiKey }),
     installDeps: () => ipcRenderer.invoke('setup:install-deps'),
@@ -41,7 +42,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     // Setup wizard — event subscriptions (main→renderer)
     onInstallDepsProgress: (cb: (data: { line: string; percent: number }) => void) => {
-        ipcRenderer.on('setup:install-deps-progress', (_, data) => cb(data))
+        const listener = (_: unknown, data: { line: string; percent: number }) => cb(data)
+        ipcRenderer.on('setup:install-deps-progress', listener)
+        return () => { ipcRenderer.removeListener('setup:install-deps-progress', listener) }
     },
     onDownloadModelProgress: (cb: (data: { modelId: string; percent: number; bytes: number }) => void) => {
         ipcRenderer.on('setup:download-model-progress', (_, data) => cb(data))

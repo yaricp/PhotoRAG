@@ -125,18 +125,40 @@
     margin-top: 0.2rem;
 }
 
-.wizard-folder-workflow {
-    max-height: calc(100vh - 5rem);
-    overflow-y: auto;
-    padding: 0.25rem 0.75rem 0.75rem 0.1rem;
+.wizard-container--bounded {
+    box-sizing: border-box;
+    height: 100vh;
+    min-height: 0;
+    justify-content: flex-start;
+    padding: clamp(0.5rem, 3vh, 2rem);
 }
 
-.wizard-folder-workflow__description {
-    display: inline-block;
-    margin-top: 0.3rem;
-    color: #aaa;
-    font-size: 0.88rem;
-    line-height: 1.4;
+.wizard-container--bounded .wizard-content {
+    display: flex;
+    justify-content: center;
+    min-height: 0;
+    flex: 1;
+}
+
+.wizard-container--bounded :is(.wizard-logo, .wizard-stepper) {
+    flex-shrink: 0;
+    margin-bottom: clamp(0.25rem, 2vh, 1.5rem);
+}
+
+.wizard-folder-workflow__body,
+.wizard-model-setup__body,
+.wizard-preset-choice__body {
+    min-height: 0;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+
+.wizard-folder-workflow__actions,
+.wizard-model-setup__actions,
+.wizard-preset-choice__actions {
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    margin-top: 0;
 }
 
 .wizard-folder-pickers {

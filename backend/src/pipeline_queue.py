@@ -4,7 +4,8 @@ import json
 from datetime import datetime
 from urllib.parse import urlparse
 
-from sqlalchemy import or_, text
+from sqlalchemy import or_, select, text
+from sqlalchemy.orm import aliased
 
 from src.config import TaskQueue_Settings
 from src.db.database import SessionLocal
@@ -12,6 +13,7 @@ from src.google_quota_retry import google_quota_retry_delay
 from src.models import AIModelConfig, Photo, PipelineQueueEntry, PipelineRun, PipelineTask
 
 ACTIVE = ("queued", "running")
+EMBEDDING_REINDEX_SOURCE = "embedding-reindex"
 
 
 class PipelineRunNotFound(ValueError):
@@ -40,6 +42,7 @@ def collect_retryable_tasks(db):
     inapplicable skips, paused/canceled work, and currently active photos are
     left alone.
     """
+    from src.embedding_indexes import REBUILD_SOURCE
     from src.incoming_pipeline import _PHASES, is_retryable_pipeline_task
 
     active_photos = {
@@ -49,6 +52,7 @@ def collect_retryable_tasks(db):
     rows = (
         db.query(PipelineTask, PipelineRun)
         .join(PipelineRun, PipelineRun.id == PipelineTask.run_id)
+        .filter(PipelineRun.source != REBUILD_SOURCE)
         .order_by(PipelineTask.id)
         .all()
     )
@@ -63,7 +67,7 @@ def collect_retryable_tasks(db):
     for (photo_id, task_name), (task, run) in latest_by_task.items():
         if photo_id in active_photos or run.status in ("paused", "canceled", "cancelled"):
             continue
-        if not is_retryable_pipeline_task(task_name):
+        if run.source == EMBEDDING_REINDEX_SOURCE or not is_retryable_pipeline_task(task_name):
             continue
         status = (task.status or "").lower()
         is_prerequisite_skip = status == "skipped" and _skip_has_retryable_root(
@@ -145,7 +149,15 @@ def enqueue_photo_run(
         if db.get(Photo, photo_id) is None:
             raise ValueError(f"Photo {photo_id} not found")
         existing = (
-            db.query(PipelineRun).filter(PipelineRun.photo_id == photo_id, PipelineRun.status.in_(ACTIVE)).first()
+            db.query(PipelineRun)
+            .filter(
+                PipelineRun.photo_id == photo_id,
+                PipelineRun.status.in_(ACTIVE),
+                PipelineRun.source == EMBEDDING_REINDEX_SOURCE
+                if source == EMBEDDING_REINDEX_SOURCE
+                else PipelineRun.source != EMBEDDING_REINDEX_SOURCE,
+            )
+            .first()
         )
         if existing:
             return (existing.id, False) if return_created else existing.id
@@ -167,6 +179,26 @@ def enqueue_photo_run(
         run_id = run.id
         db.commit()
         return (run_id, True) if return_created else run_id
+
+
+def enqueue_missing_embeddings(db, config):
+    """Admit missing vectors in the same transaction as the model switch."""
+    from src.vector_db_services import missing_embeddings
+
+    queued = select(PipelineRun.photo_id).where(
+        PipelineRun.source == EMBEDDING_REINDEX_SOURCE, PipelineRun.status.in_(ACTIVE)
+    )
+    work = missing_embeddings(db, config).filter(Photo.id.not_in(queued)).all()
+    admit_embedding_jobs(db, work, EMBEDDING_REINDEX_SOURCE)
+
+
+def admit_embedding_jobs(db, work, source):
+    lane = _lane(db)
+    for (photo_id,) in work:
+        run = PipelineRun(photo_id=photo_id, source=source, status="queued")
+        db.add(run)
+        db.flush()
+        db.add(PipelineQueueEntry(run_id=run.id, lane=lane, retry_task_name="final_embedding_task"))
 
 
 def enqueue_retryable_tasks(source="retry"):
@@ -239,6 +271,12 @@ def claim_next_run():
             query = query.filter(PipelineQueueEntry.lane != "local-ollama")
         if sum(lane != "local-ollama" for (lane,) in running) >= max(1, TaskQueue_Settings().MAX_CONCURRENT_PIPELINES):
             query = query.filter(PipelineQueueEntry.lane == "local-ollama")
+        running_photo = aliased(PipelineRun)
+        query = query.filter(
+            ~select(running_photo.id)
+            .where(running_photo.photo_id == PipelineRun.photo_id, running_photo.status == "running")
+            .exists()
+        )
         run = query.order_by(PipelineRun.id).first()
         if run is None:
             return None
@@ -252,16 +290,18 @@ def claim_next_run():
 
 def resume_run(run_id):
     """Create a selected replacement run, retaining the interrupted attempt."""
+    from src.embedding_indexes import REBUILD_SOURCE
+
     with SessionLocal() as db:
         old = db.get(PipelineRun, run_id)
         if old is None:
             raise PipelineRunNotFound(f"Run {run_id} not found")
-        if old.status not in ("interrupted", "paused"):
+        if old.source == REBUILD_SOURCE or old.status not in ("interrupted", "paused"):
             raise PipelineRunNotResumable("Only interrupted or paused runs can be resumed")
         entry = db.get(PipelineQueueEntry, run_id)
         return enqueue_photo_run(
             old.photo_id,
-            "resume",
+            EMBEDDING_REINDEX_SOURCE if old.source == EMBEDDING_REINDEX_SOURCE else "resume",
             entry.folder_scanner_id if entry else None,
             retry_task_name=entry.retry_task_name if entry else None,
             retry_task_names=(json.loads(entry.retry_task_names) if entry and entry.retry_task_names else None),
@@ -348,6 +388,7 @@ def schedule_google_quota_retries(run_id):
             if config_types
             else {}
         )
+        source = EMBEDDING_REINDEX_SOURCE if run.source == EMBEDDING_REINDEX_SOURCE else "rate-limit-retry"
         retry_attempt = entry.quota_retry_attempts or 0
         photo_id = run.photo_id
 
@@ -372,7 +413,7 @@ def schedule_google_quota_retries(run_id):
     available_at = datetime.utcnow() + max(delays)
     retry_id, created = enqueue_photo_run(
         photo_id,
-        "rate-limit-retry",
+        source,
         retry_task_names=sorted(retry_names),
         available_at=available_at,
         quota_retry_attempts=retry_attempt + 1,
@@ -385,6 +426,7 @@ async def execute_claimed_run(run):
     """Execute admitted intent; turn unexpected executor failures into outcomes."""
     import asyncio
 
+    from src.embedding_indexes import REBUILD_SOURCE, finalize_rebuild
     from src.models import PhotoCategory, PhotoTag
 
     try:
@@ -397,7 +439,17 @@ async def execute_claimed_run(run):
                 db.query(PhotoTag).filter_by(photo_id=run.photo_id).delete()
                 db.query(PhotoCategory).filter_by(photo_id=run.photo_id).delete()
                 db.commit()
-        if retry_task_names:
+        if run.source in (EMBEDDING_REINDEX_SOURCE, REBUILD_SOURCE):
+            from src.incoming_pipeline import retry_pipeline_tasks
+
+            await retry_pipeline_tasks(
+                run.photo_id,
+                ["final_embedding_task"],
+                run_id=run.id,
+                only_missing_embedding=run.source == EMBEDDING_REINDEX_SOURCE,
+                rebuilding_embedding=run.source == REBUILD_SOURCE,
+            )
+        elif retry_task_names:
             from src.incoming_pipeline import retry_pipeline_tasks
 
             await retry_pipeline_tasks(run.photo_id, json.loads(retry_task_names), run_id=run.id)
@@ -421,6 +473,21 @@ async def execute_claimed_run(run):
             db.commit()
         if isinstance(exc, asyncio.CancelledError):
             raise
+    if run.source == REBUILD_SOURCE:
+        from loguru import logger
+
+        try:
+            with SessionLocal.begin() as db:
+                db.execute(text("BEGIN IMMEDIATE"))
+                finalize_rebuild(db)
+        except Exception:
+            logger.exception("Could not publish rebuilt embedding index")
+            from src.embedding_indexes import mark_rebuild_failed
+
+            with SessionLocal.begin() as db:
+                db.execute(text("BEGIN IMMEDIATE"))
+                mark_rebuild_failed(db)
+        return
     try:
         schedule_google_quota_retries(run.id)
     except Exception:

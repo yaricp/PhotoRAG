@@ -109,6 +109,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.release_tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -136,12 +138,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
           ARTIFACT_PATTERN: ${{ matrix.artifact-pattern }}
+        shell: bash
         run: |
           mapfile -t artifacts < <(compgen -G "$ARTIFACT_PATTERN" || true)
           if ((${#artifacts[@]} == 0)); then
             echo "No build artifact matched: $ARTIFACT_PATTERN" >&2
             exit 1
           fi
+          version="${RELEASE_TAG#photorag-v}"
+          for artifact in "${artifacts[@]}"; do
+            case "$(basename "$artifact")" in
+              *-"$version"-*) ;;
+              *) echo "Artifact version does not match $RELEASE_TAG: $artifact" >&2; exit 1 ;;
+            esac
+          done
           gh release upload "$RELEASE_TAG" "${artifacts[@]}" --clobber
 
   build-linux-x64-only:
@@ -150,6 +160,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.release_tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -175,4 +187,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: gh release upload "$RELEASE_TAG" frontend/dist-electron/*.AppImage --clobber
+        shell: bash
+        run: |
+          version="${RELEASE_TAG#photorag-v}"
+          gh release upload "$RELEASE_TAG" frontend/dist-electron/PhotoRAG-"$version"-*.AppImage --clobber

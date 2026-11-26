@@ -110,7 +110,7 @@ export function SettingsPage() {
                         {t('settings.defaultLanguage')}
                     </label>
                     <select
-                        id="default-language"
+                        id="default-language" data-tour-anchor="settings"
                         className="settings-select"
                         value={language}
                         onChange={e => setLanguage(e.target.value)}

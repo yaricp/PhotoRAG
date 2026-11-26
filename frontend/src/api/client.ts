@@ -164,7 +164,15 @@ export async function getSystemStatus(): Promise<SystemStatus> {
     return apiFetch<SystemStatus>('/api/system/status/')
 }
 
-export async function getReindexStatus(): Promise<{ needed: boolean; total: number; indexed: number }> {
+export interface ReindexStatus {
+    needed: boolean
+    total: number
+    indexed: number
+    state: 'indexing' | 'ready' | 'incomplete'
+    failed: number
+}
+
+export async function getReindexStatus(): Promise<ReindexStatus> {
     return apiFetch('/api/system/reindex-status/')
 }
 
@@ -235,7 +243,9 @@ export async function updateModelConfig(type: string, config: AIModelConfigUpdat
         method: 'PUT',
         body: JSON.stringify(config),
     })
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODEL_CONFIGS_CHANGED_EVENT))
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(MODEL_CONFIGS_CHANGED_EVENT, { detail: type }))
+    }
     return updated
 }
 
@@ -506,4 +516,27 @@ export async function updatePrompt(key: string, text: string): Promise<Prompt> {
         method: 'PUT',
         body: JSON.stringify({ text }),
     })
+}
+
+export interface EmbeddingIndex {
+    key: string
+    active: boolean
+    model: string | null
+    provider: string | null
+    indexed: number
+    total: number
+    rebuild_state: 'running' | 'ready' | 'failed' | null
+    rebuilt: number
+}
+
+export function getEmbeddingIndexes(): Promise<EmbeddingIndex[]> {
+    return apiFetch('/api/embedding-indexes/')
+}
+
+export function rebuildEmbeddingIndex(key: string): Promise<{ accepted: boolean }> {
+    return apiFetch(`/api/embedding-indexes/${encodeURIComponent(key)}/rebuild`, { method: 'POST' })
+}
+
+export function deleteEmbeddingIndex(key: string): Promise<{ deleted: boolean }> {
+    return apiFetch(`/api/embedding-indexes/${encodeURIComponent(key)}`, { method: 'DELETE' })
 }

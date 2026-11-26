@@ -32,33 +32,32 @@ _model = None
 _lock = threading.Lock()
 
 
-def _get_model():
+def _get_model(model_name=None):
     global _model
-    if _model is None:
-        with _lock:
-            if _model is None:
-                from src.queues.queue_config import read_model_config_from_db
+    with _lock:
+        if _model is None or (model_name is not None and _model.name != model_name):
+            from src.queues.queue_config import read_model_config_from_db
 
-                cfg = read_model_config_from_db(_DB_PATH, "embedding")
-                if cfg and cfg.get("mode") == "remote":
-                    logger.info("[embedding_queue] mode=remote — skipping local model load")
-                    return None
-                model_name = (cfg and cfg.get("model_name")) or _DEFAULT_MODEL_NAME
-                logger.info(f"[embedding_queue] Loading model: {model_name}")
-                update_model_status_raw(_DB_PATH, "embedding", "loading")
-                try:
-                    from sentence_transformers import SentenceTransformer
+            cfg = read_model_config_from_db(_DB_PATH, "embedding")
+            if model_name is None and cfg and cfg.get("mode") == "remote":
+                logger.info("[embedding_queue] mode=remote — skipping local model load")
+                return None
+            model_name = model_name or (cfg and cfg.get("model_name")) or _DEFAULT_MODEL_NAME
+            logger.info(f"[embedding_queue] Loading model: {model_name}")
+            update_model_status_raw(_DB_PATH, "embedding", "loading")
+            try:
+                from src.ai.embedding import load_local_embedder
 
-                    m = SentenceTransformer(model_name, trust_remote_code=True)
-                    m.max_seq_length = 512
-                    m.name = model_name
-                    _model = m
-                    update_model_status_raw(_DB_PATH, "embedding", "ready")
-                    logger.info(f"[embedding_queue] Model ready: {model_name}")
-                except Exception:
-                    update_model_status_raw(_DB_PATH, "embedding", "error")
-                    raise
-    return _model
+                m = load_local_embedder(model_name)
+                m.max_seq_length = 512
+                m.name = model_name
+                _model = m
+                update_model_status_raw(_DB_PATH, "embedding", "ready")
+                logger.info(f"[embedding_queue] Model ready: {model_name}")
+            except Exception:
+                update_model_status_raw(_DB_PATH, "embedding", "error")
+                raise
+        return _model
 
 
 @embedding_queue.on_startup()
@@ -77,7 +76,7 @@ def warmup_embedding_model() -> None:
 
 
 @embedding_queue.task()
-def call_local_embedding_model(task_id: str, text: str, purpose: str) -> None:
+def call_local_embedding_model(task_id: str, text: str, purpose: str, model_name: str | None = None) -> None:
     """
     Encode pre-processed text into a normalised float vector.
     Any model-specific prefix (e.g. nomic instruction prefix) is applied
@@ -88,7 +87,7 @@ def call_local_embedding_model(task_id: str, text: str, purpose: str) -> None:
     logger.info(f"[embedding_queue] task_id={task_id} purpose={purpose!r} text={text[:40]!r}...")
     start_time = time.time()
     try:
-        model = _get_model()
+        model = _get_model(model_name)
         if model is None:
             save_error(task_id, "Local embedding model not loaded (mode=remote)")
             return

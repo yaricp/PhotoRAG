@@ -44,3 +44,14 @@
     opacity: 1;
     background: rgba(255, 255, 255, 0.1);
 }
+
+.pipeline-warning-banner--status {
+    background: var(--color-bg-elevated, #233d4b);
+    color: var(--color-text-primary, #e8f5ff);
+    border-bottom-color: currentColor;
+}
+
+.pipeline-warning-banner--status .pipeline-warning-banner__dismiss,
+.pipeline-warning-banner a {
+    color: inherit;
+}

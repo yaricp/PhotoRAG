@@ -145,7 +145,14 @@ def get_retry_task_names(task_name: str) -> list[str]:
     return sorted(selected, key=lambda name: phase_order[name])
 
 
-async def retry_pipeline_tasks(photo_id: int, task_names: list[str], *, run_id: int | None = None) -> None:
+async def retry_pipeline_tasks(
+    photo_id: int,
+    task_names: list[str],
+    *,
+    run_id: int | None = None,
+    only_missing_embedding: bool = False,
+    rebuilding_embedding: bool = False,
+) -> None:
     """Run exactly the selected tasks through one persisted photo attempt."""
     selected = set(task_names)
     invalid = selected.difference(_TASK_RUNNERS)
@@ -160,7 +167,12 @@ async def retry_pipeline_tasks(photo_id: int, task_names: list[str], *, run_id: 
             names = [name for name in names if name in selected]
             init_pipeline_tasks(photo_id, phase, names)
             results = await asyncio.gather(
-                *[_run_task(photo_id, phase, name, _TASK_RUNNERS[name]) for name in names],
+                *[
+                    final_embedding_task(photo_id, only_missing=only_missing_embedding, rebuilding=rebuilding_embedding)
+                    if (only_missing_embedding or rebuilding_embedding) and name == "final_embedding_task"
+                    else _run_task(photo_id, phase, name, _TASK_RUNNERS[name])
+                    for name in names
+                ],
                 return_exceptions=True,
             )
             _log_phase_results(photo_id, phase, results)

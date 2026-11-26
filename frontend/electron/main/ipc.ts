@@ -1,10 +1,10 @@
 import { ipcMain, dialog, shell, app } from 'electron'
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'fs'
-import { cp as cpAsync } from 'fs/promises'
-import { join } from 'path'
+import { cp as cpAsync, realpath, stat } from 'fs/promises'
+import { isAbsolute, join, relative, sep } from 'path'
 import { spawn } from 'child_process'
 import { locatePython, locateBackend, startBackend, logToFile, getBackendSetupIssue } from './backend'
-import { cancelOllamaPulls, deleteOllamaModel, getOllamaInventory, listOllamaModels, pullOllamaModel } from './ollama'
+import { cancelOllamaPulls, deleteOllamaModel, getOllamaInventory, listOllamaModels, prepareOllamaImageCheck, pullOllamaModel } from './ollama'
 import { detectSetupHardware } from './setup-hardware'
 
 // Mutable so setup:complete can update it after starting the backend.
@@ -53,6 +53,11 @@ export function registerIpcHandlers(port: number): void {
     })
 
     ipcMain.handle('setup:get-hardware', () => detectSetupHardware())
+    ipcMain.handle('setup:check-ollama-image', (event) =>
+        prepareOllamaImageCheck(progress => {
+            if (!event.sender.isDestroyed()) event.sender.send('ollama:pull-progress', progress)
+        })
+    )
 
     // Validate a Gemini key with a small text-only request before the backend
     // exists. Keep the credential in a header and never log or return it.
@@ -243,6 +248,20 @@ export function registerIpcHandlers(port: number): void {
             if (typeof path !== 'string' || !path.trim()) throw new Error('Scan paths are required')
             return path
         })
+        for (const watcher of watchers) {
+            const [source, destination] = await Promise.all([realpath(watcher.path), realpath(watcher.destination_path)])
+            const contains = (parent: string, child: string) => {
+                const distance = relative(parent, child)
+                return distance === '' || (!isAbsolute(distance) && distance !== '..' && !distance.startsWith('..' + sep))
+            }
+            if (contains(source, destination) || contains(destination, source)) {
+                throw new Error('Choose two separate folders.')
+            }
+            const [sourceInfo, destinationInfo] = await Promise.all([stat(source), stat(destination)])
+            if (!sourceInfo.isDirectory() || !destinationInfo.isDirectory()) {
+                throw new Error('Both selected paths must be folders.')
+            }
+        }
         const userData = app.getPath('userData')
         const venvPath = join(userData, 'venv')
         const python = venvBin(venvPath, 'python3')

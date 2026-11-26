@@ -42,7 +42,7 @@ export function FilterBar({
 }: FilterBarProps) {
     const { t } = useTranslation()
     return (
-        <div className="filter-bar">
+        <div className="filter-bar" data-tour-anchor="gallery">
             <div className="filter-bar__filters">
                 <TagsFilterButton selectedTags={selectedTags} onToggle={onTagToggle} />
                 <CategoriesFilterButton selectedCategories={selectedCategories} onToggle={onCategoryToggle} />

@@ -378,7 +378,7 @@ def test_empty_generation_fails():
         ('translator_remote', 'RemoteTranslator', 'translate', ('hello',)),
     ],
 )
-def test_ollama_failure_not_swallowed(module, class_name, method, args):
+def test_ollama_failure_not_swallowed(module, class_name, method, args, tmp_path):
     import importlib
     from unittest.mock import MagicMock
 
@@ -386,9 +386,14 @@ def test_ollama_failure_not_swallowed(module, class_name, method, args):
     llm = MagicMock()
     llm.invoke.side_effect = RuntimeError('runner terminated')
     instance = getattr(mod, class_name)(llm=llm)
-    with patch('builtins.open', __import__('unittest.mock', fromlist=['mock_open']).mock_open(read_data=b'image')):
-        with pytest.raises(RuntimeError, match='runner terminated'):
-            getattr(instance, method)(*args)
+    if module == "ocr_remote":
+        from PIL import Image
+
+        path = tmp_path / "sample.jpg"
+        Image.new("RGB", (32, 24)).save(path)
+        args = (str(path),)
+    with pytest.raises(RuntimeError, match='runner terminated'):
+        getattr(instance, method)(*args)
 
 
 def test_local_gate_serializes_threads_and_remote_bypasses(tmp_path, monkeypatch):
@@ -454,7 +459,9 @@ def test_clip_does_not_silently_drop_candidates(tmp_path):
     from src.ai.clip_remote import RemoteClipTagger
 
     image = tmp_path / 'image.jpg'
-    image.write_bytes(b'image')
+    from PIL import Image
+
+    Image.new("RGB", (32, 24)).save(image)
     llm = MagicMock()
     llm.invoke.return_value = AIMessage(content='[]')
     tags = [f'tag_{i}' for i in range(201)]
@@ -701,3 +708,26 @@ def test_http_transport_timeout_is_actionable():
     with patch('httpx.AsyncClient', return_value=client):
         with pytest.raises(TimeoutError, match='deadline'):
             p._request('http://remote.example', {}, 1)
+
+
+def test_ocr_output_limit_rejects_partial_text():
+    from langchain_core.messages import HumanMessage
+
+    p = policy_module()
+    with (
+        patch.object(p, 'resolve_ollama_policy', return_value=p.OllamaPolicy(16384, 'test', True, True)),
+        patch.object(
+            p,
+            '_request',
+            return_value={
+                'done_reason': 'length',
+                'eval_count': 2048,
+                'message': {'content': 'incomplete text'},
+            },
+        ) as request,
+    ):
+        client = p.OllamaClient('http://remote.example', 'model', 'ocr')
+        with pytest.raises(ValueError, match='OCR reached the output limit'):
+            client.invoke([HumanMessage(content='Read the document')])
+
+    assert request.call_args.args[1]['options']['num_predict'] == 2048

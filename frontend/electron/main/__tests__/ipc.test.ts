@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, it, expect, vi } from 'vitest'
 
 const mockHandle = vi.fn()
@@ -178,6 +181,29 @@ describe('ipc', () => {
         const folderHandler = mockHandle.mock.calls.find((c) => c[0] === 'select-folder')?.[1]
         const result = await folderHandler?.({} as any)
         expect(result).toBe('/Users/test/Photos')
+    })
+
+    it('rejects a storage folder that resolves inside the incoming folder', async () => {
+        const root = await mkdtemp(join(tmpdir(), 'photorag-folders-'))
+        try {
+            const source = join(root, 'incoming')
+            const nested = join(source, 'storage')
+            const alias = join(root, 'alias')
+            await mkdir(nested, { recursive: true })
+            await symlink(nested, alias, 'junction')
+            mockHandle.mockClear()
+            mockSpawn.mockReset()
+            mockSpawn.mockImplementationOnce(() => successfulChild())
+            const { registerIpcHandlers } = await import('../ipc')
+            registerIpcHandlers(8000)
+            const saveFolders = mockHandle.mock.calls.find(call => call[0] === 'setup:save-folders')?.[1]
+
+            await expect(saveFolders?.({}, { watchers: [{ path: source, destinationPath: alias }], scans: [] }))
+                .rejects.toThrow(/separate folders/i)
+            expect(mockSpawn).not.toHaveBeenCalled()
+        } finally {
+            await rm(root, { recursive: true, force: true })
+        }
     })
 
     it('runs persistence for an empty deferred choice so stale wizard selections can be cleared', async () => {

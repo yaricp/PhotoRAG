@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ApiKeyProvider, PresetAnswers, PrivacyPreference, UsagePurpose } from './presets'
+import type { ApiKeyProvider, PresetAnswers, PrivacyPreference } from './presets'
 
 export type GuidedSetupAnswers = PresetAnswers & {
     providerSelection: 'selected' | 'none' | 'later'
@@ -17,14 +17,17 @@ export function StepPresetQuestions({
     onContinue,
     onBack,
     initialAnswers,
+    localPhotosBlocked = false,
+    onRetryLocal,
 }: {
     onContinue: (answers: GuidedSetupAnswers) => void
     onBack: () => void
+    localPhotosBlocked?: boolean
+    onRetryLocal?: () => void
     initialAnswers?: GuidedSetupAnswers | null
 }) {
     const { t } = useTranslation()
     const [privacy, setPrivacy] = useState<PrivacyPreference | ''>(initialAnswers?.privacy ?? '')
-    const [purpose, setPurpose] = useState<UsagePurpose | ''>(initialAnswers?.purpose ?? '')
     const [availableApiKeys, setAvailableApiKeys] = useState<ApiKeyProvider[]>(initialAnswers?.availableApiKeys ?? [])
     const [providerSelection, setProviderSelection] = useState<GuidedSetupAnswers['providerSelection']>(initialAnswers?.providerSelection ?? 'later')
 
@@ -49,7 +52,7 @@ export function StepPresetQuestions({
         }
     }
 
-    const canContinue = privacy !== '' && purpose !== ''
+    const canContinue = privacy !== '' && (!localPhotosBlocked || privacy === 'cloud_ok')
 
     return (
         <div className="wizard-step wizard-guided-questions">
@@ -59,11 +62,11 @@ export function StepPresetQuestions({
             <fieldset className="wizard-question">
                 <legend>{t('wizard.presetQuestions.privacyTitle')}</legend>
                 <label className="wizard-choice">
-                    <input type="radio" name="privacy" value="local_only" checked={privacy === 'local_only'} onChange={() => choosePrivacy('local_only')} />
+                    <input type="radio" name="privacy" value="local_only" disabled={localPhotosBlocked} checked={privacy === 'local_only'} onChange={() => choosePrivacy('local_only')} />
                     <span>{t('wizard.presetQuestions.privacy.local')}</span>
                 </label>
                 <label className="wizard-choice">
-                    <input type="radio" name="privacy" value="derived_text_cloud" checked={privacy === 'derived_text_cloud'} onChange={() => choosePrivacy('derived_text_cloud')} />
+                    <input type="radio" name="privacy" value="derived_text_cloud" disabled={localPhotosBlocked} checked={privacy === 'derived_text_cloud'} onChange={() => choosePrivacy('derived_text_cloud')} />
                     <span>{t('wizard.presetQuestions.privacy.derivedText')}</span>
                 </label>
                 <label className="wizard-choice">
@@ -72,7 +75,18 @@ export function StepPresetQuestions({
                 </label>
             </fieldset>
 
-            {(privacy === 'derived_text_cloud' || privacy === 'cloud_ok') && <fieldset className="wizard-question">
+            {localPhotosBlocked && (
+                <div className="wizard-notice">
+                    <p>{t('wizard.presetQuestions.localPhotosBlocked')}</p>
+                    {onRetryLocal && (
+                        <button type="button" className="wizard-btn wizard-btn--secondary" onClick={onRetryLocal}>
+                            {t('wizard.presetQuestions.retryLocal')}
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {((!localPhotosBlocked && privacy === 'derived_text_cloud') || privacy === 'cloud_ok') && <fieldset className="wizard-question">
                 <legend>{t('wizard.presetQuestions.providersTitle')}</legend>
                 <p className="wizard-question__hint">{t('wizard.presetQuestions.providersHint')}</p>
                 {API_KEY_PROVIDERS.map(provider => (
@@ -95,23 +109,13 @@ export function StepPresetQuestions({
                 </div>
             </fieldset>}
 
-            <fieldset className="wizard-question">
-                <legend>{t('wizard.presetQuestions.purposeTitle')}</legend>
-                {(['personal', 'documents', 'work', 'mixed'] as const).map(value => (
-                    <label className="wizard-choice" key={value}>
-                        <input type="radio" name="purpose" value={value} checked={purpose === value} onChange={() => setPurpose(value)} />
-                        <span>{t(`wizard.presetQuestions.purpose.${value}`)}</span>
-                    </label>
-                ))}
-            </fieldset>
-
             <div className="wizard-actions">
                 <button className="wizard-btn wizard-btn--secondary" onClick={onBack}>{t('wizard.presetQuestions.back')}</button>
                 <button
                     className="wizard-btn wizard-btn--primary"
                     disabled={!canContinue}
                     onClick={() => {
-                        if (privacy && purpose) onContinue({ privacy, purpose, availableApiKeys, providerSelection })
+                        if (privacy && canContinue) onContinue({ privacy, availableApiKeys, providerSelection })
                     }}
                 >
                     {t('wizard.presetQuestions.continue')}

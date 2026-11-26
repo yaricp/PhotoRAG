@@ -2,24 +2,25 @@
 
 ### Requirement: Wizard offers use-case driven model setup
 
-The setup wizard SHALL let a non-technical user configure all six model roles (vision, clip, ocr, embedding, translator, chat) by answering plain-language questions or selecting a prepared use case, after which the model-configuration step is shown as a prefilled review screen that remains fully manually editable.
+The setup wizard SHALL configure the six model roles (vision, clip, ocr, embedding, translator, chat) from plain-language answers and a selected use case, without requiring a first-time user to review per-role settings. Detailed settings remain available in the running application.
 
 #### Scenario: User picks a prepared use case
 
 - **WHEN** a user selects one of the offered use cases in the wizard
-- **THEN** all six model configurations are prefilled according to that use case
-- **AND** the user is taken to the model-configuration review step where any value can still be changed by hand
+- **THEN** all six model configurations are applied and saved according to that use case
+- **AND** the user can change them later on the Models page
 
 #### Scenario: User answers questions instead of picking a use case
 
 - **WHEN** a user answers the wizard's model questions (for example, availability of paid-provider API keys and preference for local processing)
-- **THEN** the six model configurations are prefilled to match the answers
-- **AND** the model-configuration review step shows the resulting configuration for manual adjustment
+- **THEN** a suitable use case is recommended based on those answers and detected hardware
+- **AND** the user can select a different available use case
 
 #### Scenario: Windows platform constraint is respected
 
 - **WHEN** the wizard runs on Windows
-- **THEN** use cases and prefills never select a local model mode, consistent with the existing Windows remote-only constraint
+- **THEN** built-in local model mode is not offered by the Windows build
+- **AND** a locally hosted Ollama service is distinguished from an external cloud provider, with Windows end-to-end support verified before promising it
 
 #### Scenario: Use-case catalog is data-driven
 
@@ -28,7 +29,7 @@ The setup wizard SHALL let a non-technical user configure all six model roles (v
 
 ### Requirement: Hybrid use cases warn about text data leaving the computer
 
-When a user selects a use case that keeps photo pixels local but sends derived text (descriptions, tags, OCR output, metadata) to cloud providers, the wizard SHALL show a warning that enumerates the concrete data types that may leave the computer, and SHALL keep the OCR role local by default when the user indicated document/screenshot usage.
+When a user selects a use case that keeps photo pixels local but sends derived text (descriptions, tags, OCR output, metadata) to cloud providers, the wizard SHALL explain the actual data types that may leave the computer. OCR placement SHALL follow the selected privacy boundary and use case, independently of usage context or document content.
 
 #### Scenario: User selects the hybrid use case
 
@@ -36,17 +37,15 @@ When a user selects a use case that keeps photo pixels local but sends derived t
 - **THEN** a warning is shown before proceeding that lists scene descriptions, tags, verbatim OCR document text, capture dates, GPS coordinates, and file paths as data that may be sent to cloud providers
 - **AND** the warning states that photo pixels themselves are not sent
 
-#### Scenario: User indicated document usage
+#### Scenario: Cloud OCR is selected
 
-- **WHEN** a user selecting a hybrid use case previously indicated that they work with documents or screenshots
-- **THEN** the OCR role is prefilled to local processing
-- **AND** switching OCR to a remote provider on the review screen requires acknowledging the same data-egress warning
+- **WHEN** the selected configuration sends images to a cloud OCR provider
+- **THEN** the user is warned that image and document contents may be sent to that provider regardless of usage context
 
 #### Scenario: Local translator license notice with one-click replacement
 
 - **WHEN** a prefilled use case includes the local NLLB translator model
-- **THEN** the model-configuration review screen shows its non-commercial license notice
-- **AND** offers a one-click replacement of the translator role with the user's available cloud provider or local Ollama
+- **THEN** the wizard presents its non-commercial license notice and an appropriate alternative without requiring per-role configuration
 
 ### Requirement: Weak machine with full privacy is guided to a remote Ollama server
 
@@ -95,35 +94,53 @@ Where a cloud provider key is required, the wizard SHALL show a short link that 
 - **WHEN** the user chooses to enter the key later
 - **THEN** the wizard proceeds without the key and marks the preset's cloud-dependent roles as not configured
 
-### Requirement: Wizard selects a folder workflow in plain language
+### Requirement: Wizard configures one incoming photo folder
 
-The wizard SHALL ask the user which folder workflow fits them — watch a folder for new photos, process an existing folder once, both, or decide later — explain each option's real behavior in plain language, and then present the corresponding folder pickers (source and destination for watchers, a single path for scanners) using the same native folder dialog as the Folders page.
+The wizard SHALL ask the user to choose an incoming folder for photos and a destination folder for organized photos. It SHALL explain that newly arriving photos are moved into date-based folders and that files already present are not automatically scanned. Other folder workflows remain available in the application.
 
-#### Scenario: User chooses to watch a folder
+#### Scenario: User selects folders
 
-- **WHEN** the user selects the "watch a folder" option
-- **THEN** the wizard explains that new photos arriving in the folder will be moved to the chosen destination and processed automatically
-- **AND** asks for both the watched source folder and the destination folder
+- **WHEN** the user selects two valid, distinct, safely located folders
+- **THEN** the wizard saves one watcher for the chosen source and destination
+- **AND** explains that watching begins when the application starts
 
-#### Scenario: User chooses a one-time scan
+#### Scenario: Controls remain accessible
 
-- **WHEN** the user selects the "process an existing folder once" option
-- **THEN** the wizard explains that all existing photos in the folder will be processed in place without moving files
-- **AND** asks for a single folder path
+- **WHEN** both paths are selected, including long paths or on a small supported window
+- **THEN** the folder-selection buttons and navigation controls remain reachable and the Continue action stays visible
 
-#### Scenario: User chooses both workflows
+### Requirement: First-run setup prepares selected models automatically
 
-- **WHEN** the user selects the "both" option
-- **THEN** the wizard collects the inputs for both workflows and records both
+After selection of a use case and any necessary key and privacy decisions, the wizard SHALL automatically install dependencies, perform prerequisite initialization, and download the required models before asking for folders. It SHALL show understandable progress, skip unnecessary or already available downloads, and provide actionable recovery on failure.
 
-#### Scenario: User defers the decision
+#### Scenario: Preparation completes
 
-- **WHEN** the user selects "decide later"
-- **THEN** the wizard records no folder choices and proceeds to the next step without error
+- **WHEN** dependencies and required models are ready
+- **THEN** the wizard proceeds automatically to folder selection
+
+#### Scenario: Preparation fails
+
+- **WHEN** a dependency installation or model download fails
+- **THEN** the wizard explains the failure and offers a retry without unnecessarily repeating completed work
+
+### Requirement: First-run questions explain privacy
+
+The wizard SHALL detect and present computer capabilities before the questionnaire, using the results to adapt recommendations and explanations. It SHALL omit the personal, work and mixed usage question and disclose license restrictions for the selected model. It SHALL explain whether photos or derived text may be sent to external AI services; it SHALL NOT ask about document presence or OCR need without an implemented configuration effect.
+
+#### Scenario: Local processing needs additional setup
+
+- **WHEN** a local-only preference cannot currently be satisfied on the detected computer
+- **THEN** the wizard preserves that preference and explains the prerequisites or limitations rather than silently choosing a cloud configuration
+- **AND** offers a way to retry detection after changes where relevant
+
+#### Scenario: Photos remain on the device but derived text may leave
+
+- **WHEN** this privacy option is presented
+- **THEN** the wording explains that photographs stay on the device and descriptions, recognized text or other relevant derived data may be sent externally as applicable
 
 ### Requirement: Wizard folder choices persist without a running backend
 
-The wizard SHALL persist chosen watchers as watcher records and chosen one-shot scans as staged pending scans in application settings, using only the wizard-time persistence mechanism (no backend HTTP API), so the choices survive wizard completion and backend startup.
+The wizard SHALL persist the chosen watcher using the wizard-time persistence mechanism (no backend HTTP API), so the choice survives wizard completion and backend startup. Existing pending scan records remain supported for prior configurations.
 
 #### Scenario: Watchers are persisted as records
 
@@ -132,7 +149,7 @@ The wizard SHALL persist chosen watchers as watcher records and chosen one-shot 
 
 #### Scenario: Pending scans are staged, not pre-created as scanner rows
 
-- **WHEN** the user completes the folder step with one or more one-time scan folders
+- **WHEN** a prior wizard configuration contains one or more staged one-time scans
 - **THEN** the scan paths are stored in application settings as pending scans
 - **AND** no folder-scanner progress rows are created before the scan actually starts
 
@@ -160,7 +177,7 @@ On the first backend start after the wizard, the backend SHALL start all persist
 
 ### Requirement: Wizard completion explains what happens next
 
-The wizard SHALL end with a completion screen that states the application is about to start, that the chosen folders will begin processing automatically, that progress is visible on the Processing tab, and that results appear in the Gallery — and only its action completes setup and starts the backend.
+The wizard SHALL end with a completion screen that states the application is about to start, that new photographs added to the incoming folder will be processed after the watcher starts, that progress is visible on the Processing tab, and that results appear in the Gallery — and only its action completes setup and starts the backend.
 
 #### Scenario: User finishes the wizard
 

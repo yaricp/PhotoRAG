@@ -126,7 +126,7 @@ export const handlers = [
     ),
 
     http.get(`${BASE}/api/system/reindex-status/`, () =>
-        HttpResponse.json({ needed: false, total: 0, indexed: 0 })
+        HttpResponse.json({ needed: false, total: 0, indexed: 0, state: 'ready', failed: 0 })
     ),
 
     http.get(`${BASE}/api/pipeline/active`, () =>

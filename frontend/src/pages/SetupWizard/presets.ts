@@ -1,7 +1,6 @@
 export type ModelRole = 'vision' | 'clip' | 'ocr' | 'embedding' | 'translator' | 'chat'
 export type PresetId = 'local-built-in' | 'local-ollama' | 'hybrid' | 'gemini-free' | 'openai-paid'
 export type PrivacyPreference = 'local_only' | 'derived_text_cloud' | 'cloud_ok'
-export type UsagePurpose = 'personal' | 'documents' | 'work' | 'mixed'
 export type ApiKeyProvider = 'openai' | 'google_genai' | 'anthropic' | 'deepl'
 export type HybridChatPlacement = 'local' | 'cloud'
 export type SupportedPlatform = 'darwin' | 'linux' | 'win32'
@@ -9,13 +8,13 @@ export type SupportedPlatform = 'darwin' | 'linux' | 'win32'
 export interface PresetAnswers {
     privacy: PrivacyPreference
     availableApiKeys: ApiKeyProvider[]
-    purpose: UsagePurpose
 }
 
 export interface PresetHardware {
     platform: string
     ramGb: number | null
     ollamaAvailable: boolean
+    ollamaModels?: readonly string[]
 }
 
 export interface PresetModelConfig {
@@ -65,7 +64,7 @@ const BUILT_IN_MODELS: Record<ModelRole, string> = {
     ocr: 'easyocr',
     embedding: 'nomic-ai/nomic-embed-text-v1.5',
     translator: 'facebook/nllb-200-distilled-600M',
-    chat: 'Qwen/Qwen2.5-Coder-3B-Instruct',
+    chat: 'Qwen/Qwen3-1.7B',
 }
 
 const OLLAMA_MODELS: Record<ModelRole, string> = {
@@ -74,7 +73,7 @@ const OLLAMA_MODELS: Record<ModelRole, string> = {
     ocr: 'qwen3-vl:2b-instruct',
     embedding: 'nomic-embed-text',
     translator: 'qwen3-vl:2b-instruct',
-    chat: 'gemma3:4b',
+    chat: 'qwen3-vl:2b-instruct',
 }
 
 const OPENAI_MODELS: Record<ModelRole, string> = {
@@ -263,10 +262,20 @@ function hardwareSupportsPreset(preset: PresetDefinition, answers: PresetAnswers
     return isPresetUsableOnHardware(preset, hardware) && preset.recommendedFor.includes(answers.privacy)
 }
 
+function hasCachedOllamaModel(hardware: PresetHardware, modelName: string): boolean {
+    const canonical = (name: string) => name.replace(/:latest$/, '')
+    return hardware.ollamaAvailable &&
+        (hardware.ollamaModels?.some(name => canonical(name) === canonical(modelName)) ?? false)
+}
+
 export function recommendPreset(answers: PresetAnswers, hardware: PresetHardware): PresetRecommendation {
     const eligible = PRESET_CATALOG.filter(preset => hardwareSupportsPreset(preset, answers, hardware))
 
     if (answers.privacy === 'local_only') {
+        // No reliable comparison with the built-in cache is available yet.
+        const runningOllama = eligible.find(preset => preset.id === 'local-ollama')
+        if (runningOllama) return { presetId: runningOllama.id, reason: 'privacy' }
+
         const recommended = eligible.sort((left, right) => left.recommendationPriority - right.recommendationPriority)[0]
         if (recommended) return { presetId: recommended.id, reason: 'privacy' }
 
@@ -328,6 +337,11 @@ function presetForRole(
 
     // Windows never receives `mode: local`. Local built-in roles are routed
     // through Ollama when available and left explicitly unconfigured otherwise.
+    if (placement === 'built-in' && preset.id === 'hybrid' &&
+        hasCachedOllamaModel(options.hardware, OLLAMA_MODELS[role])) {
+        placement = 'ollama'
+        modelName = OLLAMA_MODELS[role]
+    }
     if (placement === 'built-in' && isWindows(options.hardware.platform)) {
         return options.hardware.ollamaAvailable
             ? { mode: 'remote', model_name: OLLAMA_MODELS[role], model_provider: 'ollama', url: 'http://localhost:11434' }

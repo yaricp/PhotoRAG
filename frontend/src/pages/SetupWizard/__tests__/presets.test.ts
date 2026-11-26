@@ -21,10 +21,42 @@ const capableMac: PresetHardware = {
 const localPrivacy: PresetAnswers = {
     privacy: 'local_only',
     availableApiKeys: [],
-    purpose: 'personal',
 }
 
 describe('guided wizard presets', () => {
+    it.each(['darwin', 'linux'])('recommends running Ollama even without cached models on %s', platform => {
+        expect(recommendPreset(localPrivacy, {
+            ...capableMac, platform, ollamaAvailable: true, ollamaModels: [],
+        }).presetId).toBe('local-ollama')
+    })
+
+    it.each(['darwin', 'linux'])('prefers the ready Ollama model set on %s', platform => {
+        const hardware = {
+            ...capableMac, platform, ollamaAvailable: true,
+            ollamaModels: ['nomic-embed-text:latest', 'qwen3-vl:2b-instruct', 'qwen3.8-senior:9b-coder'],
+        }
+        const { presetId } = recommendPreset(localPrivacy, hardware)
+        expect(presetId).toBe('local-ollama')
+        expect(applyPreset('local-ollama', { answers: localPrivacy, hardware })
+            .find(config => config.type === 'vision')?.model_name).toBe('qwen3-vl:2b-instruct')
+        expect(recommendPreset(localPrivacy, { ...hardware, ollamaModels: ['nomic-embed-text:latest'] }).presetId)
+            .toBe('local-ollama')
+    })
+
+    it.each(['darwin', 'linux'])('reuses Ollama for hybrid photo roles on %s', platform => {
+        const configs = applyPreset('hybrid', {
+            answers: { privacy: 'derived_text_cloud', availableApiKeys: ['google_genai'] },
+            hardware: { ...capableMac, platform, ollamaAvailable: true, ollamaModels: ['qwen3-vl:2b-instruct'] },
+            chatPlacement: 'local',
+        })
+        for (const type of ['vision', 'clip', 'ocr', 'chat']) {
+            expect(configs.find(config => config.type === type)).toMatchObject({
+                model_provider: 'ollama', model_name: 'qwen3-vl:2b-instruct',
+            })
+        }
+        expect(configs.find(config => config.type === 'embedding')?.model_provider).toBe('google_genai')
+    })
+
     it('defines exactly five top-level use-case presets and maps every model role', () => {
         expect(PRESET_CATALOG).toHaveLength(5)
         expect(PRESET_CATALOG.map(preset => preset.id)).toEqual([
@@ -57,7 +89,7 @@ describe('guided wizard presets', () => {
         for (const preset of windowsPresets) {
             const configs = applyPreset(preset.id, {
                 hardware: { platform: 'win32', ramGb: 16, ollamaAvailable: true },
-                answers: { ...localPrivacy, purpose: 'mixed' },
+                answers: { ...localPrivacy },
                 chatPlacement: 'local',
             })
             expect(configs).toHaveLength(6)
@@ -79,7 +111,6 @@ describe('guided wizard presets', () => {
             answers: {
                 privacy: 'derived_text_cloud',
                 availableApiKeys: ['openai'],
-                purpose: 'personal',
             },
             chatPlacement: 'cloud',
         })
@@ -98,7 +129,6 @@ describe('guided wizard presets', () => {
             answers: {
                 privacy: 'derived_text_cloud',
                 availableApiKeys: ['openai'],
-                purpose: 'documents',
             },
             chatPlacement: 'cloud',
         })
@@ -114,7 +144,6 @@ describe('guided wizard presets', () => {
             answers: {
                 privacy: 'derived_text_cloud',
                 availableApiKeys: [],
-                purpose: 'mixed',
             },
         })
 
@@ -142,7 +171,6 @@ describe('guided wizard presets', () => {
         const answers: PresetAnswers = {
             privacy: 'cloud_ok',
             availableApiKeys: [],
-            purpose: 'mixed',
         }
         const result = recommendPreset(answers, capableMac)
         expect(result.presetId).toBe('gemini-free')
@@ -155,7 +183,7 @@ describe('guided wizard presets', () => {
 
     it('uses current Gemini defaults and suggestions for every supported role', () => {
         const configs = applyPreset('gemini-free', {
-            answers: { privacy: 'cloud_ok', availableApiKeys: ['google_genai'], purpose: 'mixed' },
+            answers: { privacy: 'cloud_ok', availableApiKeys: ['google_genai'] },
             hardware: capableMac,
         })
         const languageModelRoles = ['vision', 'clip', 'ocr', 'translator', 'chat']
@@ -181,7 +209,6 @@ describe('guided wizard presets', () => {
             answers: {
                 privacy: 'derived_text_cloud',
                 availableApiKeys: ['openai'],
-                purpose: 'personal',
             },
             hardware: capableMac,
             existingConfigs: [{
@@ -198,7 +225,7 @@ describe('guided wizard presets', () => {
 
     it('clears a saved API key when the preset changes its provider', () => {
         const configs = applyPreset('gemini-free', {
-            answers: { privacy: 'cloud_ok', availableApiKeys: [], purpose: 'mixed' },
+            answers: { privacy: 'cloud_ok', availableApiKeys: [] },
             hardware: capableMac,
             existingConfigs: [{
                 type: 'chat',
@@ -219,7 +246,6 @@ describe('guided wizard presets', () => {
         const result = recommendPreset({
             privacy: 'cloud_ok',
             availableApiKeys: [],
-            purpose: 'personal',
         }, {
             platform: 'linux',
             ramGb: 8,
@@ -248,7 +274,6 @@ describe('guided wizard presets', () => {
         const result = recommendPreset({
             privacy: 'derived_text_cloud',
             availableApiKeys: ['openai'],
-            purpose: 'personal',
         }, {
             platform: 'win32',
             ramGb: 32,

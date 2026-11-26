@@ -57,7 +57,18 @@ class RemoteTranslator:
         ]
         try:
             response = self.llm.invoke(messages)
-            return response.content.strip()
+            content = response.content
+            if isinstance(content, list):
+                fragments = []
+                for block in content:
+                    if isinstance(block, str):
+                        fragments.append(block)
+                    elif isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+                        fragments.append(block["text"])
+                content = "".join(fragments)
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("Translation model returned no text")
+            return content.strip()
         except Exception as exc:
             logger.error("[RemoteTranslator] LLM call failed: {}", type(exc).__name__)
             raise

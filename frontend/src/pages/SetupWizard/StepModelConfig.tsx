@@ -24,6 +24,7 @@ interface ModelConfig {
 const PREFERRED_ORDER = ['vision', 'clip', 'ocr', 'embedding', 'translator', 'chat']
 
 interface Props {
+    compact?: boolean
     onDone: (configs: ModelConfig[]) => void
     selectedPresetId?: PresetId | null
     guidedAnswers?: GuidedSetupAnswers | null
@@ -43,7 +44,7 @@ const GEMINI_RESULT_KEYS: Record<GeminiKeyValidationStatus, string> = {
     network_error: 'geminiKeyNetworkError',
 }
 
-export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardware, chatPlacement, initialConfigs }: Props) {
+export function StepModelConfig({ compact = false, onDone, selectedPresetId, guidedAnswers, hardware, chatPlacement, initialConfigs }: Props) {
     const { t } = useTranslation()
     const isWindowsSetup = isWindowsAppPlatform()
     const [configs, setConfigs] = useState<ModelConfig[]>([])
@@ -175,7 +176,7 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
         config.type === 'ocr' && config.mode === 'remote' &&
         !(config.model_provider === 'ollama' && isLocalOllamaUrl(config.url)),
     )
-    const showEgressWarning = selectedPresetId === 'hybrid' || (guidedAnswers?.purpose === 'documents' && hasRemoteOcr)
+    const showEgressWarning = selectedPresetId === 'hybrid' || (!!guidedAnswers && hasRemoteOcr)
     const remoteImageRoles = configs
         .filter(config => ['vision', 'clip', 'ocr'].includes(config.type))
         .filter(config => config.mode === 'remote' && !(config.model_provider === 'ollama' && isLocalOllamaUrl(config.url)))
@@ -190,8 +191,40 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
 
     const translator = configs.find(config => config.type === 'translator')
     const isLocalNllb = translator?.mode === 'local' && /nllb/i.test(translator.model_name)
-    const replacementProviders = (guidedAnswers?.availableApiKeys ?? []).filter(
+    const replacementProviders = (guidedAnswers?.privacy === 'local_only' ? [] : guidedAnswers?.availableApiKeys ?? []).filter(
         (provider): provider is ApiKeyProvider => NLLB_CLOUD_PROVIDERS.includes(provider),
+    )
+
+    const providersNeedingKeys = [...new Set(configs
+        .filter(config => config.mode === 'remote' && config.model_provider && providerRequiresApiKey(config.model_provider))
+        .map(config => config.model_provider!))]
+    const manualAction = showEgressWarning || isLocalNllb || providersNeedingKeys.length > 0 ||
+        configs.some(config => config.mode === 'remote' && !config.model_name.trim())
+    const autoSaveStarted = useRef(false)
+    const licenseNotice = (
+        <div className="wizard-notice wizard-notice--warning" role="note">
+            <p>{t('wizard.stepModelConfig.nllbLicenseNotice')}</p>
+            <div className="wizard-model-replacements">
+                {replacementProviders.map(provider => (
+                    <button
+                        key={provider}
+                        className="wizard-btn wizard-btn--secondary"
+                        type="button"
+                        onClick={() => replaceTranslator(provider)}
+                    >
+                        {t('wizard.stepModelConfig.useCloudProvider', { provider: provider === 'google_genai' ? 'Google Gemini' : provider === 'deepl' ? 'DeepL' : provider === 'anthropic' ? 'Anthropic' : 'OpenAI' })}
+                    </button>
+                ))}
+                {hardware?.ollamaAvailable && (
+                    <button className="wizard-btn wizard-btn--secondary" type="button" onClick={() => replaceTranslator('ollama')}>
+                        {t('wizard.stepModelConfig.useLocalOllama')}
+                    </button>
+                )}
+            </div>
+            {replacementProviders.length === 0 && !hardware?.ollamaAvailable && (
+                <p>{t('wizard.stepModelConfig.nllbManualChoice')}</p>
+            )}
+        </div>
     )
 
     const handleContinue = async () => {
@@ -200,6 +233,7 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
             return
         }
         if (showEgressWarning && !egressAcknowledged) return
+        setError(null)
         setSaving(true)
         try {
             const configsToSave = configs.map(config => config.model_provider === 'google_genai'
@@ -214,6 +248,12 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
         }
     }
 
+    useEffect(() => {
+        if (!compact || loading || error || manualAction || configs.length === 0 || autoSaveStarted.current) return
+        autoSaveStarted.current = true
+        void handleContinue()
+    })
+
     if (loading) {
         return (
             <div className="wizard-step wizard-step--wide">
@@ -225,12 +265,11 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
 
     return (
         <div className="wizard-step wizard-step--wide">
-            <h2>{t('wizard.stepModelConfig.title')}</h2>
-            <p className="wizard-subtitle">
-                {t('wizard.stepModelConfig.subtitle')}
-            </p>
+            <div className={compact ? "wizard-model-setup__body" : undefined}>
+            <h2>{t(compact ? 'wizard.stepModelConfig.preparationTitle' : 'wizard.stepModelConfig.title')}</h2>
+            {!compact && <p className="wizard-subtitle">{t('wizard.stepModelConfig.subtitle')}</p>}
 
-            {isWindowsSetup && (
+            {!compact && isWindowsSetup && (
                 <p className="wizard-notice wizard-notice--info">
                     {t('wizard.stepModelConfig.windowsRemoteOnlyNotice')}
                 </p>
@@ -284,8 +323,24 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
                     </div>
                 </section>
             )}
+            {compact && providersNeedingKeys.filter(provider => provider !== 'google_genai').map(provider => (
+                <label className="model-field" key={provider}>
+                    {t('wizard.stepModelConfig.providerKey', { provider: provider === 'openai' ? 'OpenAI' : provider === 'deepl' ? 'DeepL' : 'Anthropic' })}
+                    <input className="model-field__input" type="password" autoComplete="new-password"
+                        value={configs.find(config => config.model_provider === provider)?.api_key ?? ''}
+                        onChange={event => {
+                            const apiKey = event.target.value
+                            setConfigs(previous => previous.map(config => config.model_provider === provider
+                                ? { ...config, api_key: apiKey } : config))
+                        }}
+                    />
+                </label>
+            ))}
+            {compact && providersNeedingKeys.some(provider => provider !== 'google_genai') &&
+                <p>{t('wizard.stepModelConfig.deferProviderKey')}</p>}
+            {compact && isLocalNllb && licenseNotice}
             <div className="wizard-model-config-layout">
-            <div className="wizard-model-config-list">
+            {!compact && <div className="wizard-model-config-list">
                 {configs.map(config => (
                     <div key={config.id} className="model-card">
                         <div className="model-card__header">
@@ -442,33 +497,11 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
                             </div>
                         )}
                         {config.type === 'translator' && isLocalNllb && (
-                            <div className="wizard-notice wizard-notice--warning" role="note">
-                                <p>{t('wizard.stepModelConfig.nllbLicenseNotice')}</p>
-                                <div className="wizard-model-replacements">
-                                    {replacementProviders.map(provider => (
-                                        <button
-                                            key={provider}
-                                            className="wizard-btn wizard-btn--secondary"
-                                            type="button"
-                                            onClick={() => replaceTranslator(provider)}
-                                        >
-                                            {t('wizard.stepModelConfig.useCloudProvider', { provider: provider === 'google_genai' ? 'Google Gemini' : provider === 'deepl' ? 'DeepL' : provider === 'anthropic' ? 'Anthropic' : 'OpenAI' })}
-                                        </button>
-                                    ))}
-                                    {hardware?.ollamaAvailable && (
-                                        <button className="wizard-btn wizard-btn--secondary" type="button" onClick={() => replaceTranslator('ollama')}>
-                                            {t('wizard.stepModelConfig.useLocalOllama')}
-                                        </button>
-                                    )}
-                                </div>
-                                {replacementProviders.length === 0 && !hardware?.ollamaAvailable && (
-                                    <p>{t('wizard.stepModelConfig.nllbManualChoice')}</p>
-                                )}
-                            </div>
+                            licenseNotice
                         )}
                     </div>
                 ))}
-            </div>
+            </div>}
             {showEgressWarning && (
                 <section className="wizard-notice wizard-notice--warning wizard-egress-warning" aria-labelledby="wizard-egress-warning-title">
                     <h3 id="wizard-egress-warning-title">{t('wizard.stepModelConfig.egressWarningTitle')}</h3>
@@ -481,7 +514,7 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
                         <li>{t('wizard.stepModelConfig.egressGpsCoordinates')}</li>
                         <li>{t('wizard.stepModelConfig.egressFilePaths')}</li>
                     </ul>
-                    {remoteImageRoles.includes('ocr') && guidedAnswers?.purpose === 'documents'
+                    {hasRemoteOcr
                         ? <p>{t('wizard.stepModelConfig.remoteOcrImageNotice')}</p>
                         : remoteImageRoles.length > 0
                             ? <p>{t('wizard.stepModelConfig.remotePhotoImageNotice')}</p>
@@ -496,18 +529,19 @@ export function StepModelConfig({ onDone, selectedPresetId, guidedAnswers, hardw
                     </label>
                 </section>
             )}
-            <PrivacyWarning />
+            {!compact && <PrivacyWarning />}
             </div>
 
-            <div className="wizard-actions">
+            </div>
+            {(!compact || manualAction || error) && <div className={compact ? "wizard-actions wizard-model-setup__actions" : "wizard-actions"}>
                 <button
                     className="wizard-btn wizard-btn--primary"
                     onClick={handleContinue}
-                    disabled={saving || (showEgressWarning && !egressAcknowledged)}
+                    disabled={configs.length === 0 || saving || (showEgressWarning && !egressAcknowledged)}
                 >
                     {saving ? t('wizard.stepModelConfig.saving') : t('wizard.stepModelConfig.continueButton')}
                 </button>
-            </div>
+            </div>}
             {helpOpen && <OllamaHelpDialog onClose={() => setHelpOpen(false)} />}
             {geminiHelpOpen && <GeminiHelpDialog onClose={() => setGeminiHelpOpen(false)} />}
         </div>

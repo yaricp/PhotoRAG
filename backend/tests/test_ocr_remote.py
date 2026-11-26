@@ -12,6 +12,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from PIL import Image
 
 # ---------------------------------------------------------------------------
 # RemoteOCR
@@ -23,7 +24,7 @@ class TestRemoteOCR:
         from src.ai.ocr_remote import RemoteOCR
 
         f = tmp_path / "doc.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         mock_response = MagicMock(content="  Hello World  ")
         mock_llm = MagicMock()
@@ -37,7 +38,7 @@ class TestRemoteOCR:
         from src.ai.ocr_remote import RemoteOCR
 
         f = tmp_path / "blank.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="")
@@ -51,7 +52,7 @@ class TestRemoteOCR:
         from src.ai.ocr_remote import OCR_PROMPT, RemoteOCR
 
         f = tmp_path / "doc.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="text")

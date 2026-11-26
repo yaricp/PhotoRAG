@@ -78,7 +78,7 @@ export function FoldersPage() {
                     <span className="folders-section__count">{t('folders.activeCount', { count: watchers.length })}</span>
                 </div>
 
-                <div className="folders-add-form">
+                <div className="folders-add-form" data-tour-anchor="folders">
                     <div className="folders-add-form__row">
                         <div className="folders-add-form__field">
                             <label className="folders-add-form__label">{t('folders.sourceFolder')}</label>

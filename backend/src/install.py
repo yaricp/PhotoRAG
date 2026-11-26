@@ -45,6 +45,7 @@ from src.db_service import (
     get_all_categories,
     get_all_template_categories_ordered,
     get_all_template_tags_ordered,
+    get_model_config,
     get_model_or_none,
     get_model_status,
     get_or_create_template_category,
@@ -351,9 +352,24 @@ def install_clip(db: Session) -> None:
         raise
 
 
+def _configured_local_model(db: Session, role: str, fallback: str) -> str:
+    config = get_model_config(db, role)
+    return config.model_name if config and config.mode == "local" and config.model_name else fallback
+
+
+def _installed_model_matches(db: Session, role: str, model_name: str) -> bool:
+    return get_model_status(db, role) == "ready" and get_setting(db, f"setup_installed_model_{role}") == model_name
+
+
+def _record_installed_model(db: Session, role: str, model_name: str) -> None:
+    set_setting(db, f"setup_installed_model_{role}", model_name)
+    update_model_status(db, role, "ready")
+
+
 def install_vision(db: Session) -> None:
     """Скачать Qwen2-VL веса в HuggingFace кеш"""
-    if get_model_status(db, "vision") == "ready":
+    model_name = _configured_local_model(db, "vision", Vision_Settings().VISION_DESCRIBER_MODEL)
+    if _installed_model_matches(db, "vision", model_name):
         logger.info("[vision] Already ready, skipping.")
         return
 
@@ -362,8 +378,8 @@ def install_vision(db: Session) -> None:
     try:
         update_model_status(db, "vision", "downloading")
         logger.info("[vision] Downloading Qwen2-VL weights (this may take a while)...")
-        QwenVisionGenerator().download()
-        update_model_status(db, "vision", "ready")
+        QwenVisionGenerator(model_name).download()
+        _record_installed_model(db, "vision", model_name)
         logger.info("[vision] Installation complete ✓")
     except Exception as e:
         update_model_status(db, "vision", "error")
@@ -373,20 +389,19 @@ def install_vision(db: Session) -> None:
 
 def install_embedding(db: Session) -> None:
     """Скачать nomic-embed веса в HuggingFace кеш"""
-    if get_model_status(db, "embedding") == "ready":
+    model_name = _configured_local_model(db, "embedding", Embedding_Settings().PHOTO_EMBEDDER_MODEL)
+    if _installed_model_matches(db, "embedding", model_name):
         logger.info("[embedding] Already ready, skipping.")
         return
 
     try:
         update_model_status(db, "embedding", "downloading")
         logger.info("[embedding] Downloading nomic-embed-text-v1.5...")
-        from sentence_transformers import SentenceTransformer
+        from src.ai.embedding import load_local_embedder
 
-        SentenceTransformer(
-            Embedding_Settings().PHOTO_EMBEDDER_MODEL,
-            trust_remote_code=True,
-        )
-        update_model_status(db, "embedding", "ready")
+        embedder = load_local_embedder(model_name)
+        embedder.encode("PhotoRAG setup check", normalize_embeddings=True)
+        _record_installed_model(db, "embedding", model_name)
         logger.info("[embedding] Installation complete ✓")
     except Exception as e:
         update_model_status(db, "embedding", "error")
@@ -396,7 +411,8 @@ def install_embedding(db: Session) -> None:
 
 def install_translator(db: Session) -> None:
     """Скачать mBART weights в HuggingFace кеш"""
-    if get_model_status(db, "translator") == "ready":
+    model_name = _configured_local_model(db, "translator", Translation_Settings().TRANSLATOR_MODEL)
+    if _installed_model_matches(db, "translator", model_name):
         logger.info("[translator] Already ready, skipping.")
         return
     try:
@@ -404,11 +420,10 @@ def install_translator(db: Session) -> None:
         import torch
         from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
-        translate_name_model = Translation_Settings().TRANSLATOR_MODEL
-        logger.info(f"[translator] Downloading {translate_name_model}...")
-        AutoModelForSeq2SeqLM.from_pretrained(translate_name_model).to(torch.float16)
-        AutoTokenizer.from_pretrained(translate_name_model)
-        update_model_status(db, "translator", "ready")
+        logger.info(f"[translator] Downloading {model_name}...")
+        AutoModelForSeq2SeqLM.from_pretrained(model_name).to(torch.float16)
+        AutoTokenizer.from_pretrained(model_name)
+        _record_installed_model(db, "translator", model_name)
         logger.info("[translator] Installation complete ✓")
     except Exception as e:
         update_model_status(db, "translator", "error")
@@ -418,18 +433,18 @@ def install_translator(db: Session) -> None:
 
 def install_chat(db: Session) -> None:
     """Скачать Chat LLM веса в HuggingFace кеш"""
-    if get_model_status(db, "chat") == "ready":
+    model_name = _configured_local_model(db, "chat", Chat_Settings().CHAT_LOCAL_MODEL)
+    if _installed_model_matches(db, "chat", model_name):
         logger.info("[chat] Already ready, skipping.")
         return
     try:
         update_model_status(db, "chat", "downloading")
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        chat_model_name = Chat_Settings().CHAT_LOCAL_MODEL
-        logger.info(f"[chat] Downloading {chat_model_name} (this may take a while)...")
-        AutoTokenizer.from_pretrained(chat_model_name)
-        AutoModelForCausalLM.from_pretrained(chat_model_name)
-        update_model_status(db, "chat", "ready")
+        logger.info(f"[chat] Downloading {model_name} (this may take a while)...")
+        AutoTokenizer.from_pretrained(model_name)
+        AutoModelForCausalLM.from_pretrained(model_name)
+        _record_installed_model(db, "chat", model_name)
         logger.info("[chat] Installation complete ✓")
     except Exception as e:
         update_model_status(db, "chat", "error")

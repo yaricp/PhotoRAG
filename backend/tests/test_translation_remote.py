@@ -49,6 +49,21 @@ class TestRemoteTranslatorLLM:
         assert result == "Привет мир"
         mock_llm.invoke.assert_called_once()
 
+    def test_translate_reads_text_blocks_and_ignores_reasoning(self):
+        from langchain_core.messages import AIMessage
+
+        from src.ai.translator_remote import RemoteTranslator
+
+        llm = MagicMock()
+        llm.invoke.return_value = AIMessage(
+            content=[
+                {"type": "reasoning", "reasoning": "not a translation"},
+                {"type": "text", "text": "Привет, "},
+                {"type": "text", "text": "мир!"},
+            ]
+        )
+        assert RemoteTranslator(llm=llm).translate("Hello, world!") == "Привет, мир!"
+
     def test_translate_backward_swaps_direction(self):
         from src.ai.translator_remote import RemoteTranslator
 

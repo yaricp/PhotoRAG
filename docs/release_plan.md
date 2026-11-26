@@ -34,3 +34,10 @@ Recommended staged plan:
 4. Defer delta/patch updates until release hosting, signing, and installer behavior are stable.
 
 See also: docs/auto_updates.md.
+
+## PhotoRAG 0.1.6 preparation
+
+- Use `Release-As: 0.1.6` in the release preparation commit body so Release Please uses the intended version. The published baseline in the manifest stays at 0.1.5 until the release PR updates it together with the changelog.
+- Review the generated release PR for version consistency and use the 0.1.6 draft to confirm user-facing changes and platform verification.
+- For a coordinated desktop release, finish the native Windows x64 setup and first-photo smoke test. Keep the Windows ARM64 and Linux AppImage runtime checks recorded separately from artifact verification.
+- Run the installer workflow for the exact release tag and verify the macOS universal, Windows x64, Windows ARM64 and Linux x64 assets. When Release Please creates the tag with the repository token, explicitly dispatch **Build installers** with that tag.

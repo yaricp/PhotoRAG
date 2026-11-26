@@ -9,7 +9,10 @@
     background: rgba(7, 12, 24, 0.62);
 }
 
-.first-run-onboarding--preview {
+.first-run-onboarding--preview,
+.first-run-onboarding--add-photos,
+.first-run-onboarding--watcher-unavailable,
+.first-run-onboarding--results-hint {
     inset: auto 1.5rem 1.5rem auto;
     width: min(31rem, calc(100vw - 3rem));
     padding: 0;
@@ -111,4 +114,55 @@
     .first-run-onboarding__card {
         padding: 1.1rem;
     }
+}
+
+
+.first-run-onboarding__path {
+    overflow-wrap: anywhere;
+}
+
+.first-run-onboarding__launch {
+    position: fixed;
+    z-index: 1200;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    padding: 0.65rem 1rem;
+    border: 1px solid #8296de;
+    border-radius: 8px;
+    background: #202338;
+    color: #f4f5fa;
+    cursor: pointer;
+}
+
+.first-run-onboarding--tour-top {
+    top: 1rem;
+    bottom: auto;
+}
+
+.first-run-onboarding--tour .first-run-onboarding__card {
+    position: relative;
+    max-height: min(22rem, 52vh);
+    max-height: min(22rem, 52dvh);
+}
+
+.first-run-onboarding__target {
+    position: fixed;
+    pointer-events: none;
+    outline: 3px solid #8298ff;
+    outline-offset: 4px;
+    border-radius: 5px;
+}
+
+.first-run-onboarding__target::before {
+    content: '↓';
+    position: absolute;
+    top: -2rem;
+    left: calc(50% - 0.8rem);
+    width: 1.6rem;
+    border-radius: 6px;
+    text-align: center;
+    background: #5268c9;
+    color: #fff;
+    font-weight: 700;
+    font-size: 1.3rem;
 }

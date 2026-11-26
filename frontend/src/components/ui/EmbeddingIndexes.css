@@ -1,0 +1,38 @@
+.embedding-indexes {
+    margin-top: 1rem;
+    border-top: 1px solid var(--color-border, #707080);
+    padding-top: .8rem;
+}
+
+.embedding-indexes summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.embedding-indexes__row, .embedding-indexes__confirm {
+    border-bottom: 1px solid var(--color-border, #707080);
+    padding: .7rem 0;
+}
+
+.embedding-indexes__row {
+    display: flex;
+    justify-content: space-between;
+    align-items: start;
+    gap: .75rem;
+    overflow-wrap: anywhere;
+}
+
+.embedding-indexes__row p {
+    margin: .2rem 0;
+}
+
+.embedding-indexes__actions {
+    min-width: 2rem;
+    text-align: right;
+}
+
+.embedding-indexes button {
+    font: inherit;
+    padding: .4rem .65rem;
+    margin: .35rem .35rem 0 0;
+}

@@ -15,6 +15,7 @@ import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from PIL import Image
 
 # Earlier test files set src.model_services, src.queues.*, and src.queues.queue_config
 # to MagicMocks.  Evict them so we always import the real lightweight modules here.
@@ -109,7 +110,7 @@ class TestCallRemoteVision:
         from src.model_services import _call_remote_vision
 
         f = tmp_path / "photo.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         mock_response = MagicMock()
         mock_response.content = "A sunny beach scene."
@@ -123,13 +124,39 @@ class TestCallRemoteVision:
             result = asyncio.run(_call_remote_vision(cfg, str(f), "Describe this image."))
         assert result == "A sunny beach scene."
 
+    @pytest.mark.parametrize(
+        ("provider", "document", "expected"),
+        [
+            ("ollama", False, (768, 384)),
+            ("openai", False, (1536, 768)),
+            ("openai", True, (768, 384)),
+        ],
+    )
+    def test_vision_uses_task_and_provider_budget(self, tmp_path, provider, document, expected):
+        import asyncio
+        from io import BytesIO
+
+        from src.model_services import _call_remote_vision
+
+        path = tmp_path / "large.png"
+        Image.new("RGB", (2000, 1000)).save(path)
+        llm = MagicMock()
+        llm.invoke.return_value.content = "ok"
+        with patch("src.model_services._build_langchain_vision_model", return_value=llm):
+            asyncio.run(_call_remote_vision({"model_provider": provider}, str(path), "Describe", document=document))
+
+        message = llm.invoke.call_args.args[0][0]
+        url = message.content[0]["image_url"]["url"]
+        with Image.open(BytesIO(base64.b64decode(url.split(",", 1)[1]))) as image:
+            assert image.size == expected
+
     def test_passes_base64_image_in_message(self, tmp_path):
         from langchain_core.messages import HumanMessage
 
         from src.model_services import _call_remote_vision
 
         f = tmp_path / "photo.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         mock_response = MagicMock(content="ok")
         mock_llm = MagicMock()

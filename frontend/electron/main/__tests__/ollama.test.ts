@@ -1,9 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deleteOllamaModel, listOllamaModels, pullOllamaModel } from '../ollama'
+import { checkOllamaImageInference, deleteOllamaModel, listOllamaModels, ollamaExecutable, pullOllamaModel } from '../ollama'
 
 afterEach(() => vi.restoreAllMocks())
 
 describe('local Ollama API integration', () => {
+    it('checks image inference locally and rejects a response without a description', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch')
+            .mockResolvedValueOnce(new Response(JSON.stringify({ message: { content: 'A red square' } })))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ message: { content: ' ' } })))
+        await expect(checkOllamaImageInference()).resolves.toBe('ready')
+        await expect(checkOllamaImageInference()).resolves.toBe('failed')
+        const [url, options] = fetchMock.mock.calls[0]
+        expect(url).toBe('http://127.0.0.1:11434/api/chat')
+        expect(options?.redirect).toBe('error')
+        expect(JSON.parse(String(options?.body))).toMatchObject({
+            model: 'qwen3-vl:2b-instruct', messages: [expect.objectContaining({ images: [expect.any(String)] })], stream: false,
+        })
+    })
+
     it('streams pull progress and waits for success', async () => {
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
             const url = String(input)
@@ -84,4 +98,13 @@ describe('local Ollama API integration', () => {
         await expect(listOllamaModels('https://example.com')).rejects.toThrow(/local server URL/)
         expect(fetchMock).not.toHaveBeenCalled()
     })
+})
+
+it.each([
+    ['win32', /Programs[\\/]Ollama[\\/]ollama\.exe$/],
+    ['linux', /^\/usr\/local\/bin\/ollama$/],
+    ['darwin', /^\/opt\/homebrew\/bin\/ollama$/],
+] as const)('finds the installed launcher on %s before requiring PATH', (platform, expected) => {
+    expect(ollamaExecutable(platform, '/app-data', () => true)).toMatch(expected)
+    expect(ollamaExecutable(platform, '/app-data', () => false)).toBe('ollama')
 })

@@ -142,7 +142,6 @@ def _eager_load_chat_model() -> None:
 
 async def lifespan(app: FastAPI):
     import asyncio
-    import threading
 
     from src.db.database import engine
     from src.pipeline_queue import enqueue_startup_retries, initialize_queue, run_scheduler
@@ -231,54 +230,24 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning(f"[startup] Could not ensure template vocabularies: {exc}")
 
-        # Remove duplicate embedding rows — a photo should have at most one vector.
-        # Duplicates accumulate when the pipeline runs more than once for the same photo
-        # without the old vector being deleted first (fixed in store_photo_embedding,
-        # but existing DBs may already have stale rows).
         try:
-            from sqlalchemy import text as _text
+            from sqlalchemy import text
 
-            dupes_removed = db.execute(
-                _text("""
-                DELETE FROM photo_embedding_map
-                WHERE id NOT IN (
-                    SELECT MIN(id) FROM photo_embedding_map GROUP BY photo_id
-                )
-            """)
-            ).rowcount
-            db.commit()
-            if dupes_removed:
-                logger.info(f"[startup] Removed {dupes_removed} duplicate embedding map row(s)")
-        except Exception as exc:
+            from src.embedding_indexes import finalize_rebuild, remember_index
+            from src.pipeline_queue import enqueue_missing_embeddings
+            from src.vector_db_services import embedding_config_dict, migrate_legacy_index
+
             db.rollback()
-            logger.warning(f"[startup] Could not clean duplicate embedding rows: {exc}")
-
-        # Ensure the VSS table dimension matches the configured embedding model.
-        # This matters when the model was changed via the setup wizard (which writes
-        # directly to the DB, bypassing the API endpoint that normally triggers a rebuild).
-        try:
-            from src.vector_db_services import (
-                current_vss_dimension,
-                get_embedding_dimension,
-                rebuild_embeddings_vss,
-            )
-
-            emb_config = get_model_config(db, "embedding")
-            if emb_config:
-                new_dim = get_embedding_dimension(emb_config.model_name)
-                cur_dim = current_vss_dimension(db)
-                if new_dim != cur_dim:
-                    logger.info(f"[startup] Embedding dimension mismatch {cur_dim}→{new_dim}, rebuilding VSS table")
-                    rebuild_embeddings_vss(db, new_dim)
-        except Exception as exc:
-            logger.warning(f"[startup] Could not verify embedding VSS dimension: {exc}")
-
-        # Eager-load chat model in background if configured as local
-        chat_config = get_model_config(db, "chat")
-        chat_mode = chat_config.mode if chat_config else "local"
-        if chat_mode == "local":
-            logger.info("[startup] Spawning background thread to warm up local chat model")
-            threading.Thread(target=_eager_load_chat_model, name="chat-warmup", daemon=True).start()
+            db.execute(text("BEGIN IMMEDIATE"))
+            config = embedding_config_dict(get_model_config(db, "embedding"))
+            remember_index(db, config)
+            migrate_legacy_index(db, config)
+            finalize_rebuild(db)
+            enqueue_missing_embeddings(db, config)
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("[startup] Could not schedule missing embeddings")
 
         yield
     finally:
@@ -336,25 +305,84 @@ def get_system_status_endpoint(db: Session = Depends(get_db)):
 
 @app.get("/api/system/reindex-status/", tags=["System"])
 def get_reindex_status_endpoint(db: Session = Depends(get_db)):
-    """
-    Returns whether photos need to be re-embedded.
-    This happens after the embedding model changes and the VSS table is rebuilt
-    (clearing photo_embedding_map).
-    """
-    from src.models import Photo, PhotoEmbedding
+    """Report coverage and the latest reindex outcomes for photos still missing a vector."""
+    from sqlalchemy import func
 
-    total = (
-        db.query(Photo)
-        .filter(
-            Photo.is_archived == False,
-            Photo.description != None,
-            Photo.description != "",
+    from src.models import PipelineRun
+    from src.pipeline_queue import ACTIVE, EMBEDDING_REINDEX_SOURCE
+    from src.vector_db_services import eligible_photos, embedding_config_dict, missing_embeddings
+
+    config = embedding_config_dict(get_model_config(db, "embedding"))
+    total = eligible_photos(db).count()
+    missing_photos = missing_embeddings(db, config)
+    missing = missing_photos.count()
+    active = failed = 0
+    if missing:
+        latest_ids = (
+            db.query(func.max(PipelineRun.id))
+            .filter(
+                PipelineRun.source == EMBEDDING_REINDEX_SOURCE,
+                PipelineRun.photo_id.in_(missing_photos.statement),
+            )
+            .group_by(PipelineRun.photo_id)
         )
-        .count()
-    )
-    indexed = db.query(PhotoEmbedding).count()
-    needed = total > 0 and indexed < total
-    return {"needed": needed, "total": total, "indexed": indexed}
+        outcomes = dict(
+            db.query(PipelineRun.status, func.count(PipelineRun.id))
+            .filter(PipelineRun.id.in_(latest_ids.statement))
+            .group_by(PipelineRun.status)
+            .all()
+        )
+        active = sum(outcomes.get(status, 0) for status in ACTIVE)
+        failed = outcomes.get("completed-with-errors", 0)
+    return {
+        "needed": missing > 0,
+        "total": total,
+        "indexed": total - missing,
+        "state": "ready" if not missing else "indexing" if active else "incomplete",
+        "failed": failed,
+    }
+
+
+@app.get("/api/embedding-indexes/", tags=["Models"])
+def list_embedding_indexes_endpoint(db: Session = Depends(get_db)):
+    from src.embedding_indexes import list_indexes
+    from src.vector_db_services import embedding_config_dict
+
+    return list_indexes(db, embedding_config_dict(get_model_config(db, "embedding")))
+
+
+@app.delete("/api/embedding-indexes/{key}", tags=["Models"])
+def delete_embedding_index_endpoint(key: str, db: Session = Depends(get_db)):
+    from sqlalchemy import text
+
+    from src.embedding_indexes import remove_index
+    from src.vector_db_services import embedding_config_dict
+
+    with db.begin():
+        db.execute(text("BEGIN IMMEDIATE"))
+        try:
+            remove_index(db, embedding_config_dict(get_model_config(db, "embedding")), key)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"deleted": True}
+
+
+@app.post("/api/embedding-indexes/{key}/rebuild", tags=["Models"], status_code=202)
+def rebuild_embedding_index_endpoint(key: str, db: Session = Depends(get_db)):
+    from sqlalchemy import text
+
+    from src.embedding_indexes import start_rebuild
+    from src.vector_db_services import embedding_config_dict
+
+    with db.begin():
+        db.execute(text("BEGIN IMMEDIATE"))
+        try:
+            start_rebuild(db, embedding_config_dict(get_model_config(db, "embedding")), key)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"accepted": True}
 
 
 @app.get("/api/system/tesseract/", tags=["System"])
@@ -763,12 +791,6 @@ def get_ollama_policy_endpoint(db: Session = Depends(get_db)):
 @app.put("/api/models/{config_type}", tags=["Models"], response_model=AIModelConfigResponse)
 def update_model_endpoint(config_type: str, request: AIModelConfigUpdate, db: Session = Depends(get_db)):
     """Update AI model configuration and reload it in the registry"""
-    from src.vector_db_services import (
-        current_vss_dimension,
-        get_embedding_dimension,
-        rebuild_embeddings_vss,
-    )
-
     if request.mode == "remote" and request.model_provider:
         from src.provider_support import unsupported_provider_message
 
@@ -789,12 +811,6 @@ def update_model_endpoint(config_type: str, request: AIModelConfigUpdate, db: Se
         config = update_model_config(db, config_type, request, commit=False)
         if not config:
             raise HTTPException(status_code=404, detail="Model config not found")
-        if config_type == "embedding":
-            new_dim = get_embedding_dimension(request.model_name)
-            cur_dim = current_vss_dimension(db)
-            if new_dim != cur_dim:
-                logger.info(f"[models] Embedding dimension changed {cur_dim}→{new_dim}, rebuilding VSS table")
-                rebuild_embeddings_vss(db, new_dim, commit=False)
         db.commit()
         db.refresh(config)
     except ModelConfigurationBusyError as exc:
@@ -1399,9 +1415,10 @@ def get_recent_pipeline_tasks_endpoint(
 @app.post("/api/pipeline/tasks/{task_id}/retry", tags=["Pipeline"])
 async def retry_pipeline_task_endpoint(task_id: int, db: Session = Depends(get_db)):
     """Retry one failed pipeline task without clearing other photo results."""
+    from src.embedding_indexes import REBUILD_SOURCE
     from src.incoming_pipeline import get_retry_task_names, is_retryable_pipeline_task
-    from src.models import PipelineTask
-    from src.pipeline_queue import enqueue_photo_run
+    from src.models import PipelineRun, PipelineTask
+    from src.pipeline_queue import EMBEDDING_REINDEX_SOURCE, enqueue_photo_run
 
     task = db.query(PipelineTask).filter(PipelineTask.id == task_id).first()
     if not task:
@@ -1413,7 +1430,11 @@ async def retry_pipeline_task_endpoint(task_id: int, db: Session = Depends(get_d
 
     photo_id = task.photo_id
     task_name = task.task_name
-    run_id = enqueue_photo_run(photo_id, "retry", retry_task_names=get_retry_task_names(task_name))
+    old_run = db.get(PipelineRun, task.run_id)
+    if old_run and old_run.source == REBUILD_SOURCE:
+        raise HTTPException(status_code=409, detail="Restart failed rebuilds from Search indexes in Models.")
+    source = EMBEDDING_REINDEX_SOURCE if old_run and old_run.source == EMBEDDING_REINDEX_SOURCE else "retry"
+    run_id = enqueue_photo_run(photo_id, source, retry_task_names=get_retry_task_names(task_name))
     return {"status": "queued", "task_id": task_id, "photo_id": photo_id, "task_name": task_name, "run_id": run_id}
 
 

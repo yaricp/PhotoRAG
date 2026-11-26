@@ -47,7 +47,7 @@ def _get_model():
                 try:
                     from src.ai.vision import QwenVisionGenerator
 
-                    generator = QwenVisionGenerator()
+                    generator = QwenVisionGenerator(model_name)
                     _model = generator
                     _model_loaded = True
                     update_model_status_raw(_DB_PATH, "vision", "ready")

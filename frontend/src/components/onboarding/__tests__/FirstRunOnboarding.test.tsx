@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
     getModelConfigs: vi.fn(),
     getPipelineRuns: vi.fn(),
     getFolderScanners: vi.fn(),
+    getWatchers: vi.fn(),
 }))
 
 vi.mock('@/api/client', () => api)
@@ -21,7 +22,7 @@ function LocationProbe() {
 
 function NavigationProbe() {
     const navigate = useNavigate()
-    return <button onClick={() => navigate('/search')}>Navigate away</button>
+    return <button onClick={() => navigate('/documents')}>Navigate away</button>
 }
 
 function activeRuns(hasUnfinishedPhaseOne = true) {
@@ -88,6 +89,33 @@ describe('FirstRunOnboarding', () => {
         ])
         api.getPipelineRuns.mockReset().mockResolvedValue(activeRuns())
         api.getFolderScanners.mockReset().mockResolvedValue([])
+        api.getWatchers.mockReset().mockResolvedValue([])
+    })
+
+    it('guides users through adding photos and opens the tour only on request', async () => {
+        api.getSettings.mockResolvedValue({ setup_wizard_watchers: JSON.stringify(['/photos/inbox']) })
+        api.getWatchers.mockResolvedValue([{ path: '/photos/inbox', status: 'active' }])
+        renderController()
+
+        expect(await screen.findByText(/copy or move one or more photos.*\/photos\/inbox/i)).toBeInTheDocument()
+        expect(api.getPipelineRuns).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('button', { name: /^continue$/i }))
+        expect(await screen.findByText(/photorag is processing your photos/i)).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: /got it/i }))
+        const tour = await screen.findByRole('button', { name: /app tour/i })
+        expect(screen.queryByText(/photorag is processing your photos/i)).not.toBeInTheDocument()
+        fireEvent.click(tour)
+        expect(await screen.findByRole('heading', { name: /find photos by meaning/i })).toBeInTheDocument()
+    })
+
+    it('does not claim that processing is active when no photos are detected', async () => {
+        api.getSettings.mockResolvedValue({ setup_wizard_watchers: JSON.stringify(['/photos/inbox']) })
+        api.getWatchers.mockResolvedValue([{ path: '/photos/inbox', status: 'active' }])
+        api.getPipelineRuns.mockResolvedValue({ ...activeRuns(), items: [] })
+        renderController()
+        fireEvent.click(await screen.findByRole('button', { name: /^continue$/i }))
+        expect(await screen.findByText(/check progress in processing/i)).toBeInTheDocument()
+        expect(screen.queryByText(/photorag is processing your photos/i)).not.toBeInTheDocument()
     })
 
     it('starts the preview on Processing, then reveals the Gallery when phase one settles', async () => {
@@ -214,9 +242,10 @@ describe('FirstRunOnboarding', () => {
 
         expect(screen.getByText(/find photos by meaning/i)).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: /next/i }))
-        expect(screen.getByText(/ask the photo assistant/i)).toBeInTheDocument()
-        fireEvent.click(screen.getByRole('button', { name: /pause/i }))
-        expect(screen.getByRole('button', { name: /resume/i })).toBeInTheDocument()
+        expect(screen.getByText(/see photos in gallery/i)).toBeInTheDocument()
+        expect(screen.getByTestId('location')).toHaveTextContent('/')
+        fireEvent.click(screen.getByRole('button', { name: /^back$/i }))
+        expect(screen.getByTestId('location')).toHaveTextContent('/search')
         fireEvent.click(screen.getByRole('button', { name: /skip tour/i }))
 
         await act(async () => { await Promise.resolve() })
@@ -247,28 +276,21 @@ describe('FirstRunOnboarding', () => {
         expect(api.getModelConfigs).not.toHaveBeenCalled()
     })
 
-    it('advances automatically, pauses the timer, and completes after the last slide', async () => {
+    it('stays on the current step until the user advances and visits each screen', async () => {
         vi.useFakeTimers()
-        api.getPipelineRuns.mockResolvedValue({ ...activeRuns(), items: [], total: 0, active_total: 0 })
+        api.getSettings.mockResolvedValue({ onboarding_completed: 'true' })
         renderController()
-        await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
-        await act(async () => { await vi.advanceTimersByTimeAsync(12_000) })
-        fireEvent.click(screen.getByRole('button', { name: /continue to tour/i }))
-
-        await act(async () => { await vi.advanceTimersByTimeAsync(8000) })
-        expect(screen.getByText(/ask the photo assistant/i)).toBeInTheDocument()
-        fireEvent.click(screen.getByRole('button', { name: /pause/i }))
-        await act(async () => { await vi.advanceTimersByTimeAsync(16_000) })
-        expect(screen.getByText(/ask the photo assistant/i)).toBeInTheDocument()
-
-        fireEvent.click(screen.getByRole('button', { name: /resume/i }))
-        await act(async () => { await vi.advanceTimersByTimeAsync(8000) })
-        expect(screen.getByText(/review duplicate photos/i)).toBeInTheDocument()
-        await act(async () => { await vi.advanceTimersByTimeAsync(8000) })
-        expect(screen.getByText(/manage folders and processing/i)).toBeInTheDocument()
-        await act(async () => { await vi.advanceTimersByTimeAsync(8000); await Promise.resolve() })
+        await act(async () => { await Promise.resolve() })
+        act(() => window.dispatchEvent(new Event('photorag:replay-onboarding-tour')))
+        await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+        expect(screen.getByTestId('location')).toHaveTextContent('/search')
+        for (const route of ['/', '/processing', '/folders', '/models', '/settings']) {
+            fireEvent.click(screen.getByRole('button', { name: /^next$/i }))
+            expect(screen.getByTestId('location').textContent).toBe(route)
+        }
+        fireEvent.click(screen.getByRole('button', { name: /finish/i }))
+        await act(async () => { await Promise.resolve() })
         expect(api.updateSetting).toHaveBeenCalledWith('onboarding_completed', 'true')
-        expect(screen.queryByTestId('first-run-onboarding')).not.toBeInTheDocument()
     })
 
     it('starts the tour immediately when the replay event is dispatched', async () => {
@@ -279,5 +301,20 @@ describe('FirstRunOnboarding', () => {
         act(() => window.dispatchEvent(new Event('photorag:replay-onboarding-tour')))
 
         expect(await screen.findByText(/find photos by meaning/i)).toBeInTheDocument()
+    })
+
+    it('highlights the actual search input when the route loads', async () => {
+        api.getSettings.mockResolvedValue({ onboarding_completed: 'true' })
+        const { container } = renderController()
+        await waitFor(() => expect(api.getSettings).toHaveBeenCalled())
+        const input = document.createElement('input')
+        input.dataset.tourAnchor = 'semanticSearch'
+        input.getBoundingClientRect = () => new DOMRect(180, 120, 320, 38)
+        container.appendChild(input)
+        act(() => window.dispatchEvent(new Event('photorag:replay-onboarding-tour')))
+        await waitFor(() => {
+            const highlight = container.querySelector('.first-run-onboarding__target')
+            expect(highlight).toHaveStyle({ left: '180px', top: '120px', width: '320px' })
+        })
     })
 })

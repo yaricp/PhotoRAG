@@ -18,6 +18,7 @@ import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from PIL import Image
 
 # Earlier test files set src.ai, src.ai.clip_remote, src.model_services, and
 # src.queues.* to MagicMocks.  Evict them so the real modules are imported.
@@ -57,7 +58,7 @@ class TestRemoteClipTaggerGetTags:
 
     def test_returns_list_of_tag_score_tuples(self, tmp_path):
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         llm_json = json.dumps(
             [
@@ -74,7 +75,7 @@ class TestRemoteClipTaggerGetTags:
 
     def test_filters_below_threshold(self, tmp_path):
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         llm_json = json.dumps(
             [
@@ -91,7 +92,7 @@ class TestRemoteClipTaggerGetTags:
 
     def test_only_returns_known_tags(self, tmp_path):
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         llm_json = json.dumps(
             [
@@ -107,7 +108,7 @@ class TestRemoteClipTaggerGetTags:
 
     def test_makes_one_format_only_repair_for_malformed_json(self, tmp_path):
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         from src.ai.clip_remote import RemoteClipTagger
 
@@ -122,7 +123,7 @@ class TestRemoteClipTaggerGetTags:
 
     def test_still_fails_after_one_invalid_json_repair(self, tmp_path):
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
         tagger = self._make_tagger("not valid json { broken")
         with pytest.raises(ValueError, match='malformed JSON'):
             tagger.get_tags(str(f))
@@ -131,7 +132,7 @@ class TestRemoteClipTaggerGetTags:
         from src.ai.clip_remote import RemoteClipTagger
 
         f = tmp_path / 'img.jpg'
-        f.write_bytes(b'fake image')
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
         llm = MagicMock()
         llm.invoke.return_value = MagicMock(
             content=json.dumps(
@@ -163,7 +164,7 @@ class TestRemoteClipTaggerGetTags:
 
     def test_raises_on_unexpected_structure(self, tmp_path):
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         tagger = self._make_tagger(json.dumps({"error": "sorry"}))
         with pytest.raises(ValueError, match="Expected a JSON array"):
@@ -173,7 +174,7 @@ class TestRemoteClipTaggerGetTags:
         from src.ai.clip_remote import RemoteClipTagger
 
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"image")
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
         llm = MagicMock()
         llm.invoke.side_effect = RuntimeError("Ollama unavailable")
         tagger = RemoteClipTagger(llm, SAMPLE_TAGS, SAMPLE_CATEGORIES)
@@ -185,7 +186,7 @@ class TestRemoteClipTaggerGetTags:
         from src.ai.clip_remote import RemoteClipTagger
 
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"image")
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
         llm = MagicMock()
         llm.invoke.side_effect = [
             RuntimeError("request (4229 tokens) exceeds the available context size (4096 tokens)"),
@@ -203,7 +204,7 @@ class TestRemoteClipTaggerGetCategories:
         from src.ai.clip_remote import RemoteClipTagger
 
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         llm_json = json.dumps([{"tag": "Nature", "score": 0.85}])
         mock_llm = MagicMock()
@@ -219,7 +220,7 @@ class TestRemoteClipTaggerEncodeImage:
         from src.ai.clip_remote import RemoteClipTagger
 
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         mock_llm = MagicMock()
         tagger = RemoteClipTagger(mock_llm, SAMPLE_TAGS, SAMPLE_CATEGORIES)
@@ -237,7 +238,7 @@ class TestRemoteClipTaggerPrompt:
         from src.ai.clip_remote import RemoteClipTagger
 
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="[]")
@@ -254,7 +255,7 @@ class TestRemoteClipTaggerPrompt:
         from src.ai.clip_remote import RemoteClipTagger
 
         f = tmp_path / "img.jpg"
-        f.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
+        Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = MagicMock(content="[]")

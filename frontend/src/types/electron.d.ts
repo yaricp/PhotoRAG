@@ -53,6 +53,7 @@ export interface ElectronAPI {
 
     // Setup wizard — invoke channels
     checkSetupNeeded: () => Promise<{ needed: boolean }>
+    checkSetupOllamaImage: () => Promise<'ready' | 'failed'>
     getSetupHardware: () => Promise<SetupHardwareSnapshot>
     validateGeminiApiKey: (apiKey: string) => Promise<{ status: GeminiKeyValidationStatus }>
     installDeps: () => Promise<void>
@@ -68,7 +69,7 @@ export interface ElectronAPI {
     saveModelConfigs: (configs: ModelConfigBrief[]) => Promise<void>
 
     // Setup wizard — event subscriptions (main→renderer)
-    onInstallDepsProgress: (cb: (data: { line: string; percent: number; phase?: string; installedCount?: number; totalCount?: number; latestInstalled?: string; latestPackage?: string }) => void) => void
+    onInstallDepsProgress: (cb: (data: { line: string; percent: number; phase?: string; installedCount?: number; totalCount?: number; latestInstalled?: string; latestPackage?: string }) => void) => (() => void)
     onDownloadModelProgress: (cb: (data: { modelId: string; percent: number; bytes: number }) => void) => void
 }
 

@@ -2,12 +2,20 @@
 
 ### Requirement: Remote and Ollama image payloads are downscaled to role budgets
 
-Every model-inference path that transmits an image over HTTP to a model server — cloud providers and Ollama alike — SHALL pass the image through shared preprocessing that downscales it aspect-preserving so the longest side does not exceed the role budget (tags/categories 768 px, vision/description 1536 px), instead of sending the full original file.
+Every model-inference path that transmits an image over HTTP to a model server — cloud providers and Ollama alike — SHALL pass the image through shared preprocessing that downscales it aspect-preserving so the longest side does not exceed the role budget (tags/categories 768 px, cloud description 1536 px, and local Ollama description 768 px, and local Ollama document detection 1536 px), instead of sending the full original file.
 
 #### Scenario: Large photo is sent to a remote vision model
 
-- **WHEN** a photo whose longest side exceeds 1536 px is sent to a remote or Ollama vision model for description
+- **WHEN** a photo whose longest side exceeds 1536 px is sent to a cloud vision model for description
 - **THEN** the transmitted image is downscaled aspect-preserving to at most 1536 px on its longest side
+
+#### Scenario: Large photo is sent to local Ollama for description
+
+- **WHEN** local Ollama describes a photo larger than its configured scene-description budget
+- **THEN** it receives a proportional copy sized to that budget
+- **AND** the original file remains unchanged
+
+The shared policy SHALL select budgets by task and allow verified model or runtime overrides. Built-in inference SHALL apply the same orientation and aspect-ratio rules when preparing inputs and respect model-native preprocessing. OCR retains full resolution. Images already within budget SHALL pass through byte-identical when orientation and format do not require conversion.
 
 #### Scenario: Large photo is sent to remote tagging
 
@@ -16,7 +24,7 @@ Every model-inference path that transmits an image over HTTP to a model server �
 
 #### Scenario: Original within budget is not re-encoded
 
-- **WHEN** an image already fits within its role's pixel budget
+- **WHEN** an upright, supported image already fits within its role's pixel budget
 - **THEN** the transmitted bytes are the original file bytes, without a decode/re-encode round trip
 
 ### Requirement: OCR images are not downscaled

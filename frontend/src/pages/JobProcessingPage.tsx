@@ -239,7 +239,7 @@ function RunCard({
         || run.photo.tags.length
         || run.photo.categories.length
     )
-    const isResumable = run.status === 'paused' || run.status === 'interrupted'
+    const isResumable = run.source !== 'embedding-rebuild' && (run.status === 'paused' || run.status === 'interrupted')
 
     return (
         <article className={`photo-row photo-row--${run.status}`}>
@@ -375,7 +375,7 @@ function RunCard({
                             attempt={currentAttempt}
                             now={now}
                             busyTaskId={busyTaskId}
-                            retryEnabled
+                            retryEnabled={currentAttempt.source !== 'embedding-rebuild'}
                             onRetryTask={onRetryTask}
                         />
                     </div>
@@ -393,7 +393,7 @@ function RunCard({
                                         attempt={attempt}
                                         now={now}
                                         busyTaskId={busyTaskId}
-                                        retryEnabled
+                                        retryEnabled={attempt.source !== 'embedding-rebuild'}
                                         onRetryTask={onRetryTask}
                                     />
                                 </div>
@@ -613,7 +613,7 @@ export function JobProcessingPage() {
             </section>
             {bulkRetryMessage && <div className="jobs-page__success" role="status">{bulkRetryMessage}</div>}
 
-            <div className="jobs-tabs" role="tablist" aria-label={t('processing.title')}>
+            <div className="jobs-tabs" data-tour-anchor="processing" role="tablist" aria-label={t('processing.title')}>
                 <button
                     type="button"
                     role="tab"

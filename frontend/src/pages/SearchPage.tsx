@@ -37,7 +37,7 @@ export function SearchPage() {
         <div data-testid="page-search" className="search-page">
             <div className="search-page__toolbar">
                 <input
-                    className="search-page__input"
+                    className="search-page__input" data-tour-anchor="semanticSearch"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && onSearch()}

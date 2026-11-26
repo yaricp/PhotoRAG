@@ -265,8 +265,8 @@ export function ChatPage() {
             <div className="chat-page__chat">
                 {chatReady === false && !bannerDismissed && (
                     <div className="chat-page__warming-banner">
-                        <Spinner size="sm" />
-                        <span>{t('chat.warming')}</span>
+                        {loading && <Spinner size="sm" />}
+                        <span>{t(loading ? 'chat.warming' : 'chat.firstMessagePreparation')}</span>
                         <button className="chat-page__warming-dismiss" onClick={() => setBannerDismissed(true)}>✕</button>
                     </div>
                 )}

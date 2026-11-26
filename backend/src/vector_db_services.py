@@ -1,3 +1,5 @@
+import json
+from hashlib import sha256
 from typing import List, Optional, Tuple
 
 import numpy as np
@@ -5,11 +7,7 @@ from loguru import logger
 from sqlalchemy import text
 
 from src.config import Embedding_Settings as ML_Settings
-from src.models import PhotoEmbedding
-
-# ---------------------------------------------------------------------------
-# Dimension helpers
-# ---------------------------------------------------------------------------
+from src.models import Photo
 
 _DIMENSION_MAP = {
     # OpenAI
@@ -68,141 +66,147 @@ def current_vss_dimension(db) -> int:
     return 768
 
 
-def rebuild_embeddings_vss(db, new_dimension: int, *, commit: bool = True) -> None:
-    """Rebuild vectors and clear mappings on the caller's single connection.
+def embedding_config_dict(config) -> dict:
+    if config is None:
+        return {}
+    return {key: getattr(config, key) for key in ("mode", "model_name", "model_provider", "url")}
 
-    By default this commits for existing standalone callers. Pass commit=False
-    to include the rebuild in a larger transaction (such as a model change).
-    SQLite needs an explicit BEGIN for virtual-table DDL to roll back together
-    with ordinary rows when the sqlite3 driver uses legacy transaction control.
-    """
-    logger.info(f"[vector_db] Rebuilding photo_embeddings_vss with dim={new_dimension}")
-    try:
-        if not db.connection().connection.driver_connection.in_transaction:
-            db.execute(text("BEGIN IMMEDIATE"))
-        db.execute(text("DROP TABLE IF EXISTS photo_embeddings_vss"))
+
+def embedding_table(config: dict | None) -> str:
+    settings = ML_Settings()
+    config = config or {}
+    mode = config.get("mode") or settings.EMBEDDING_MODE
+    identity = (
+        mode,
+        (config.get("model_provider") or "").lower() if mode == "remote" else "",
+        (config.get("url") or settings.EMBEDDING_API_URL).rstrip("/") if mode == "remote" else "",
+        config.get("model_name") or settings.PHOTO_EMBEDDER_MODEL,
+    )
+    return "photo_vec_" + sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def table_exists(db, table: str) -> bool:
+    return (
+        db.execute(text("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = :name"), {"name": table}).scalar()
+        is not None
+    )
+
+
+def _create_index(db, table: str, dimension: int) -> None:
+    db.execute(text(f"CREATE VIRTUAL TABLE IF NOT EXISTS {table} USING vec0(embedding FLOAT[{dimension}])"))
+
+
+def migrate_legacy_index(db, config: dict | None) -> None:
+    """Adopt legacy vectors whose recorded model matches the pre-switch configuration."""
+    if not table_exists(db, "photo_embeddings_vss"):
+        return
+    if table_exists(db, "photo_vec_migration"):
+        return
+    model = (config or {}).get("model_name") or ML_Settings().PHOTO_EMBEDDER_MODEL
+    table = embedding_table(config)
+    matching = db.execute(
+        text("""
+        SELECT 1 FROM photo_embedding_map m JOIN photo_embeddings_vss v ON v.rowid = m.id
+        WHERE m.model = :model LIMIT 1
+    """),
+        {"model": model},
+    ).scalar()
+    if matching and not table_exists(db, table):
+        _create_index(db, table, current_vss_dimension(db))
         db.execute(
             text(f"""
-            CREATE VIRTUAL TABLE photo_embeddings_vss
-            USING vec0(embedding FLOAT[{new_dimension}])
-        """)
-        )
-        db.execute(text("DELETE FROM photo_embedding_map"))
-        if commit:
-            db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    logger.info("[vector_db] Rebuild prepared — photo_embedding_map cleared, re-embedding needed")
-
-
-# ----------------------------
-# Save embedding
-# ----------------------------
-def save_embedding(db, photo_embedding_id: int, embedding: List[float]) -> int:
-    """
-    Saves embedding to the vector DB and returns the rowid.
-    Auto-rebuilds the VSS table if the dimension doesn't match the vector.
-    """
-    embedding_bytes = np.array(embedding, dtype=np.float32).flatten().tobytes()
-
-    try:
-        db.execute(
-            text("""
-            INSERT INTO photo_embeddings_vss(rowid, embedding)
-            VALUES (:id, :embedding)
-        """),
-            {"id": photo_embedding_id, "embedding": embedding_bytes},
-        )
-        db.commit()
-        logger.info(f"Embedding saved, rowid={photo_embedding_id}")
-        return photo_embedding_id
-
-    except Exception as e:
-        db.rollback()
-        if "Dimension mismatch" in str(e):
-            new_dim = len(embedding)
-            logger.warning(f"[vector_db] Dimension mismatch — rebuilding VSS table with dim={new_dim} and retrying")
-            rebuild_embeddings_vss(db, new_dim)
-            # Retry once with the freshly recreated table
-            db.execute(
-                text("""
-                INSERT INTO photo_embeddings_vss(rowid, embedding)
-                VALUES (:id, :embedding)
-            """),
-                {"id": photo_embedding_id, "embedding": embedding_bytes},
+            INSERT INTO {table}(rowid, embedding)
+            SELECT m.photo_id, v.embedding FROM photo_embedding_map m
+            JOIN photo_embeddings_vss v ON v.rowid = m.id
+            JOIN photos p ON p.id = m.photo_id
+            WHERE m.model = :model AND m.id IN (
+                SELECT MAX(m2.id) FROM photo_embedding_map m2
+                JOIN photo_embeddings_vss v2 ON v2.rowid = m2.id
+                WHERE m2.model = :model GROUP BY m2.photo_id
             )
-            db.commit()
-            logger.info(f"Embedding saved after rebuild, rowid={photo_embedding_id}")
-            return photo_embedding_id
-        logger.error(f"Error saving embedding: {e}")
-        raise
-
-
-# ----------------------------
-# Link photo ↔ embedding
-# ----------------------------
-def link_photo_embedding(db, photo_id: int, model: str):
-    """
-    Stores mapping between photo and vector row.
-    """
-    try:
-        photo_embedding = PhotoEmbedding(photo_id=photo_id, model=model)
-        db.add(photo_embedding)
-        db.commit()
-        db.refresh(photo_embedding)
-        logger.info(f"Linked photo_id={photo_id} → embedding_id={photo_embedding.id}")
-        return photo_embedding.id
-
-    except Exception as e:
-        db.rollback()
-        logger.error(f"Error linking photo embedding: {e}")
-        raise
-
-
-# ----------------------------
-# Full pipeline save
-# ----------------------------
-def store_photo_embedding(db, photo_id: int, embedding: List[float], model: str) -> int:
-    """
-    One-step helper: save embedding + link to photo.
-    Replaces any previously stored embedding for this photo so a photo
-    never has more than one vector in the VSS table.
-    """
-    existing = db.execute(
-        text("SELECT id FROM photo_embedding_map WHERE photo_id = :pid"),
-        {"pid": photo_id},
-    ).fetchall()
-    if existing:
-        for row in existing:
-            try:
-                db.execute(
-                    text("DELETE FROM photo_embeddings_vss WHERE rowid = :rid"),
-                    {"rid": row[0]},
-                )
-            except Exception:
-                pass
-        db.execute(
-            text("DELETE FROM photo_embedding_map WHERE photo_id = :pid"),
-            {"pid": photo_id},
+        """),
+            {"model": model},
         )
-        db.commit()
-
-    photo_embedding_id = link_photo_embedding(db, photo_id, model)
-    rowid = save_embedding(db, photo_embedding_id, embedding)
-    return rowid
+    db.execute(text("CREATE TABLE photo_vec_migration (completed INTEGER)"))
 
 
-# ----------------------------
-# Search similar photos
-# ----------------------------
+def eligible_photos(db):
+    return db.query(Photo.id).filter(
+        Photo.is_archived.is_(False), text("trim(photos.description, char(9, 10, 11, 12, 13, 32)) <> ''")
+    )
 
 
-def _scaled_threshold(base: float, dim: int) -> float:
-    """Scale the L2 distance threshold for the embedding dimension in use.
-    Uses square-root scaling: threshold grows proportionally to the 'radius'
-    of the embedding space, which scales as sqrt(dim)."""
-    return base * (dim / 768) ** 0.5
+def missing_embeddings(db, config):
+    query = eligible_photos(db)
+    table = embedding_table(config)
+    if table_exists(db, table):
+        query = query.filter(text(f"NOT EXISTS (SELECT 1 FROM {table} WHERE rowid = photos.id)"))
+    return query
+
+
+def has_embedding(db, photo_id: int, config: dict | None) -> bool:
+    table = embedding_table(config)
+    return (
+        table_exists(db, table)
+        and db.execute(text(f"SELECT 1 FROM {table} WHERE rowid = :id"), {"id": photo_id}).scalar() is not None
+    )
+
+
+def store_photo_embedding(
+    db,
+    photo_id: int,
+    embedding: List[float],
+    config: dict | None,
+    *,
+    only_missing: bool = False,
+    rebuilding: bool = False,
+) -> int:
+    from src.embedding_indexes import rebuild_info, staged_table
+
+    table = embedding_table(config)
+    with db.begin():
+        db.execute(text("BEGIN IMMEDIATE"))
+        photo = db.get(Photo, photo_id)
+        if photo is None:
+            return photo_id
+        if only_missing and has_embedding(db, photo_id, config):
+            return photo_id
+        rebuild = rebuild_info(db)
+        stage = staged_table(table) if rebuild and rebuild["state"] == "running" and rebuild["key"] == table else None
+        if rebuilding and (not stage or photo.is_archived):
+            return photo_id
+        destinations = [stage] if rebuilding else [table, stage] if stage else [table]
+        data = np.asarray(embedding, dtype=np.float32).tobytes()
+        for destination in destinations:
+            _create_index(db, destination, len(embedding))
+            db.execute(text(f"DELETE FROM {destination} WHERE rowid = :id"), {"id": photo_id})
+            db.execute(
+                text(f"INSERT INTO {destination}(rowid, embedding) VALUES (:id, :embedding)"),
+                {"id": photo_id, "embedding": data},
+            )
+    return photo_id
+
+
+def delete_photo_vectors(db, photo_id: int) -> None:
+    tables = db.execute(text("SELECT name FROM sqlite_master WHERE sql LIKE '%USING vec0(%'")).scalars().all()
+    for table in tables:
+        suffix = table.removesuffix("_stage").removeprefix("photo_vec_")
+        if table.startswith("photo_vec_") and len(suffix) == 64 and all(c in "0123456789abcdef" for c in suffix):
+            db.execute(text(f"DELETE FROM {table} WHERE rowid = :id"), {"id": photo_id})
+    if "photo_embeddings_vss" in tables:
+        legacy_ids = (
+            db.execute(text("SELECT id FROM photo_embedding_map WHERE photo_id = :id"), {"id": photo_id})
+            .scalars()
+            .all()
+        )
+        for vector_id in legacy_ids:
+            db.execute(text("DELETE FROM photo_embeddings_vss WHERE rowid = :id"), {"id": vector_id})
+
+
+def _gemini_embedding_001(config: dict | None) -> bool:
+    config = config or {}
+    model = (config.get("model_name") or "").removeprefix("models/")
+    return config.get("model_provider") in {"google", "google_genai"} and model == "gemini-embedding-001"
 
 
 def search_similar_photos(
@@ -210,73 +214,39 @@ def search_similar_photos(
     query_embedding: List[float],
     limit: int = 10,
     similarity_limit: Optional[float] = None,
+    config: dict | None = None,
 ) -> List[Tuple[int, float]]:
     try:
         embedding_bytes = np.array(query_embedding, dtype=np.float32).flatten().tobytes()
-        if similarity_limit is not None:
-            threshold = similarity_limit
-        else:
-            base = ML_Settings().EMBEDDING_SIMILARITY_LIMIT
-            threshold = _scaled_threshold(base, len(query_embedding))
-        logger.debug(f"Vector search: dim={len(query_embedding)} threshold={threshold:.3f}")
+        gemini_auto = similarity_limit is None and _gemini_embedding_001(config)
+        threshold = similarity_limit if similarity_limit is not None else ML_Settings().EMBEDDING_SIMILARITY_LIMIT
+        if gemini_auto:
+            threshold = 0.89
 
-        # Run KNN in a subquery first, then JOIN — avoids sqlite-vec optimizer issues
-        # with JOIN + MATCH in the same query level.
+        table = embedding_table(config)
+        if not table_exists(db, table):
+            return []
         rows = db.execute(
-            text("""
-            SELECT m.photo_id, knn.distance
-            FROM (
-                SELECT rowid, distance
-                FROM photo_embeddings_vss
-                WHERE embedding MATCH :embedding AND k = :k
-                ORDER BY distance
-            ) knn
-            JOIN photo_embedding_map m ON knn.rowid = m.id
-            WHERE knn.distance < :threshold
-        """),
-            {"embedding": embedding_bytes, "k": limit, "threshold": threshold},
-        ).fetchall()
-
-        logger.info(f"Vector search returned {len(rows)} results (threshold={threshold:.3f})")
-
-        # Deduplicate by photo_id — keep only the closest match per photo.
-        # A photo can have multiple VSS rows if it was re-embedded without
-        # the old vector being deleted first; deduplication here prevents
-        # the same photo appearing several times in search results.
-        seen: dict[int, float] = {}
-        for photo_id, distance in rows:
-            if photo_id not in seen or distance < seen[photo_id]:
-                seen[photo_id] = distance
-        return list(seen.items())
-
-    except Exception as e:
-        logger.error(f"Error searching embeddings: {e}")
+            text(f"""
+                SELECT candidate.rowid, candidate.distance
+                FROM (
+                    SELECT rowid, distance FROM {table}
+                    WHERE embedding MATCH :embedding AND k = :k
+                    ORDER BY distance
+                ) AS candidate
+                JOIN photos ON photos.id = candidate.rowid
+                WHERE photos.is_archived IS FALSE
+                ORDER BY candidate.distance
+            """),
+            {"embedding": embedding_bytes, "k": limit},
+        ).all()
+        if gemini_auto and rows:
+            # On the test library, Gemini ranked the right photo first but
+            # also assigned low distances to unrelated photos. Keep the hard
+            # cutoff for weak queries and narrow the window around strong hits.
+            threshold = min(threshold, rows[0].distance + 0.045)
+        logger.debug(f"Vector search: dim={len(query_embedding)} threshold={threshold:.3f}")
+        return [(photo_id, distance) for photo_id, distance in rows if distance < threshold]
+    except Exception as exc:
+        logger.error(f"Error searching embeddings: {exc}")
         return []
-
-
-# ----------------------------
-# Optional: debug helper
-# ----------------------------
-def get_embedding_by_photo(db, photo_id: int) -> Optional[List[float]]:
-    """
-    Debug only — usually not needed in vector DB systems.
-    """
-    try:
-        row = db.execute(
-            """
-            SELECT v.embedding
-            FROM photo_embeddings_vss v
-            JOIN photo_embedding_map m ON v.rowid = m.rowid
-            WHERE m.photo_id = ?
-            """,
-            (photo_id,),
-        ).fetchone()
-
-        if not row:
-            return None
-
-        return row[0]
-
-    except Exception as e:
-        logger.error(f"Error getting embedding: {e}")
-        return None

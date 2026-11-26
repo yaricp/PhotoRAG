@@ -36,7 +36,12 @@ def extract_text_from_image(filepath: str, lang: str = None) -> str:
 
     try:
         reader = EasyOCRReader.get_instance(lang)
-        results = reader.readtext(filepath, detail=0)
+        import numpy as np
+        from PIL import Image, ImageOps
+
+        with Image.open(filepath) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+        results = reader.readtext(np.ascontiguousarray(np.asarray(image)[:, :, ::-1]), detail=0)
         return " ".join(results).strip()
 
     except FileNotFoundError:

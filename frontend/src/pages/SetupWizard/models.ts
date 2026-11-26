@@ -11,8 +11,8 @@ export const MODELS: Model[] = [
     { id: 'embedding',   name: 'nomic-embed-text-v1.5',  sizeMB: 280,  required: true,  desc: 'Required for semantic search' },
     { id: 'vision',      name: 'Qwen2-VL-2B',            sizeMB: 6000, required: false, desc: 'Local image descriptions' },
     { id: 'translation', name: 'NLLB-200 Distilled',     sizeMB: 2500, required: false, desc: 'Auto-translation — non-commercial use only (CC BY-NC 4.0)' },
-    { id: 'ocr',         name: 'TrOCR-small',            sizeMB: 150,  required: false, desc: 'Text extraction from photos' },
-    { id: 'chat',        name: 'Qwen2.5-Coder-3B',       sizeMB: 7000, required: false, desc: 'Local AI assistant' },
+    { id: 'ocr',         name: 'EasyOCR',            sizeMB: 150,  required: false, desc: 'Text extraction from photos' },
+    { id: 'chat',        name: 'Qwen3-1.7B',             sizeMB: 4000, required: false, desc: 'Local AI assistant' },
 ]
 
 export function formatSizeMB(mb: number): string {

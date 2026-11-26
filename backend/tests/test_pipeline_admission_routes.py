@@ -20,7 +20,6 @@ def routes(monkeypatch, queue_store):
     # These imports initialize external AI, vector, watcher and queue services;
     # endpoints below still use real database and admission implementations.
     for name in [
-        "src.vector_db_services",
         "src.ai.registry",
         "src.ai.translator",
         "src.queues.folder_scan_queue",
@@ -738,7 +737,6 @@ def embedding_store(routes, queue_store, monkeypatch):
 
     event.listen(engine, "connect", load_vectors)
     engine.dispose()
-    monkeypatch.delitem(sys.modules, "src.vector_db_services")
     vectors = importlib.import_module("src.vector_db_services")
     with factory() as db:
         db.add(models.AIModelConfig(type="embedding", mode="remote", model_provider="openai", model_name="old-model"))
@@ -749,18 +747,80 @@ def embedding_store(routes, queue_store, monkeypatch):
     return vectors
 
 
-def test_embedding_transition_blocks_claim_until_config_and_storage_match(
+def _switch_embedding(routes, db, model_name):
+    from src.schemas import AIModelConfigUpdate
+
+    return routes.update_model_endpoint(
+        "embedding", AIModelConfigUpdate(mode="remote", model_provider="openai", model_name=model_name), db
+    )
+
+
+def test_embedding_switch_reuses_only_target_vectors(routes, queue_store, embedding_store):
+    queue, factory = queue_store
+    vectors = embedding_store
+    old = {"mode": "remote", "model_provider": "openai", "model_name": "old-model"}
+    new = {**old, "model_name": "new-model"}
+
+    with factory() as db:
+        db.get(models.Photo, 1).description = "Cat"
+        db.get(models.Photo, 2).description = "Dog"
+        db.get(models.Photo, 3).description = "   "
+        db.commit()
+        _switch_embedding(routes, db, "new-model")
+        assert routes.get_reindex_status_endpoint(db) == {
+            "needed": True,
+            "total": 2,
+            "indexed": 0,
+            "state": "indexing",
+            "failed": 0,
+        }
+        assert vectors.search_similar_photos(db, [1, 2, 3], config=old) == [(1, 0)]
+        assert vectors.search_similar_photos(db, [1, 2, 3], config=new) == []
+        jobs = db.query(models.PipelineRun).order_by(models.PipelineRun.photo_id).all()
+        assert [(job.photo_id, job.source) for job in jobs] == [
+            (1, queue.EMBEDDING_REINDEX_SOURCE),
+            (2, queue.EMBEDDING_REINDEX_SOURCE),
+        ]
+        for job in jobs:
+            job.status = "completed"
+        db.commit()
+
+    with factory() as db:
+        vectors.store_photo_embedding(db, 2, [1, 2, 3], new)
+    with factory() as db:
+        _switch_embedding(routes, db, "old-model")
+        assert routes.get_reindex_status_endpoint(db) == {
+            "needed": True,
+            "total": 2,
+            "indexed": 1,
+            "state": "indexing",
+            "failed": 0,
+        }
+        assert [job.photo_id for job in db.query(models.PipelineRun).filter_by(status="queued")] == [2]
+        assert vectors.search_similar_photos(db, [1, 2, 3], config=new) == [(2, 0)]
+    with factory() as db:
+        vectors.store_photo_embedding(db, 2, [1, 2, 3, 4], {**new, "model_name": "third-model"})
+        vectors.store_photo_embedding(db, 1, [1, 2, 3], new)
+    with factory() as db:
+        _switch_embedding(routes, db, "new-model")
+        assert routes.get_reindex_status_endpoint(db) == {
+            "needed": False,
+            "total": 2,
+            "indexed": 2,
+            "state": "ready",
+            "failed": 0,
+        }
+        assert db.query(models.PipelineRun).count() == 3
+
+
+def test_embedding_transition_blocks_claim_until_config_and_queue_commit(
     routes, queue_store, embedding_store, monkeypatch
 ):
     import threading
     from concurrent.futures import ThreadPoolExecutor, TimeoutError
 
-    from src.schemas import AIModelConfigUpdate
-
     queue, factory = queue_store
-    vectors = embedding_store
-    run_id = queue.enqueue_photo_run(1, "manual")
-    original_rebuild = vectors.rebuild_embeddings_vss
+    original_enqueue = queue.enqueue_missing_embeddings
     started = threading.Event()
     claims = []
 
@@ -769,76 +829,251 @@ def test_embedding_transition_blocks_claim_until_config_and_storage_match(
         run = queue.claim_next_run()
         with factory() as db:
             return (
-                run.id,
+                run.source,
+                run.photo_id,
                 db.query(models.AIModelConfig).filter_by(type="embedding").one().model_name,
-                vectors.current_vss_dimension(db),
-                db.query(models.PhotoEmbedding).count(),
             )
 
+    with factory() as db:
+        db.get(models.Photo, 1).description = "Cat"
+        db.commit()
     with ThreadPoolExecutor(max_workers=1) as workers:
 
-        def rebuild(db, dimension, **kwargs):
+        def enqueue(db, config):
+            original_enqueue(db, config)
             claims.append(workers.submit(claim))
             assert started.wait(2)
             with pytest.raises(TimeoutError):
                 claims[0].result(timeout=0.1)
-            original_rebuild(db, dimension, **kwargs)
 
-        monkeypatch.setattr(vectors, "rebuild_embeddings_vss", rebuild)
+        monkeypatch.setattr(queue, "enqueue_missing_embeddings", enqueue)
         with factory() as db:
-            routes.update_model_endpoint(
-                "embedding", AIModelConfigUpdate(mode="remote", model_provider="openai", model_name="bge-small"), db
-            )
-        assert claims[0].result(timeout=3) == (run_id, "bge-small", 512, 0)
+            _switch_embedding(routes, db, "new-model")
+        assert claims[0].result(timeout=3) == (queue.EMBEDDING_REINDEX_SOURCE, 1, "new-model")
 
 
-def test_embedding_rebuild_failure_rolls_back_config_vectors_and_map(routes, queue_store, embedding_store, monkeypatch):
-    from sqlalchemy import text
+def test_embedding_enqueue_failure_rolls_back_config_and_migration(routes, queue_store, embedding_store, monkeypatch):
+    queue, factory = queue_store
+    vectors = embedding_store
+    original_enqueue = queue.enqueue_missing_embeddings
 
+    def fail_after_enqueue(db, config):
+        original_enqueue(db, config)
+        raise RuntimeError("enqueue interrupted")
+
+    monkeypatch.setattr(queue, "enqueue_missing_embeddings", fail_after_enqueue)
+    with factory() as db:
+        db.get(models.Photo, 1).description = "Cat"
+        db.commit()
+        with pytest.raises(RuntimeError, match="enqueue interrupted"):
+            _switch_embedding(routes, db, "new-model")
+    with factory() as db:
+        config = db.query(models.AIModelConfig).filter_by(type="embedding").one()
+        assert config.model_name == "old-model"
+        assert not vectors.table_exists(db, vectors.embedding_table(vectors.embedding_config_dict(config)))
+        assert not vectors.table_exists(db, "photo_vec_migration")
+        assert db.query(models.PhotoEmbedding).count() == 1
+        assert db.query(models.PipelineRun).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_embedding_only_queue_rechecks_coverage_before_encoding(
+    routes, queue_store, embedding_store, monkeypatch
+):
+    from src import pipeline_tracker
+    from src.tasks import embedding_tasks
+
+    queue, factory = queue_store
+    vectors = embedding_store
+    config = {"mode": "remote", "model_provider": "openai", "model_name": "new-model"}
+    calls = []
+
+    async def encode(text, purpose, *, config):
+        calls.append((text, purpose, config))
+        return [1, 0, 2, 3]
+
+    monkeypatch.setattr(pipeline_tracker, "SessionLocal", factory)
+    monkeypatch.setattr(embedding_tasks, "SessionLocal", factory)
+    monkeypatch.setattr(embedding_tasks, "read_embedding_config", lambda: config)
+    monkeypatch.setattr(embedding_tasks, "call_embedding_model", encode)
+
+    with factory() as db:
+        db.get(models.Photo, 1).description = "Cat"
+        db.get(models.Photo, 2).description = "Dog"
+        db.commit()
+        _switch_embedding(routes, db, "new-model")
+    with factory() as db:
+        vectors.store_photo_embedding(db, 1, [1, 2, 3, 4], config)
+
+    for _ in range(2):
+        await queue.execute_claimed_run(queue.claim_next_run())
+
+    assert len(calls) == 1
+    assert "Dog" in calls[0][0]
+    assert calls[0][1:] == ("save", config)
+    with factory() as db:
+        tasks = db.query(models.PipelineTask).order_by(models.PipelineTask.photo_id).all()
+        assert [(task.task_name, task.status) for task in tasks] == [
+            ("final_embedding_task", "skipped"),
+            ("final_embedding_task", "done"),
+        ]
+        assert routes.get_reindex_status_endpoint(db) == {
+            "needed": False,
+            "total": 2,
+            "indexed": 2,
+            "state": "ready",
+            "failed": 0,
+        }
+        assert vectors.search_similar_photos(db, [1, 2, 3, 4], similarity_limit=0.1, config=config) == [(1, 0)]
+        vectors.delete_photo_vectors(db, 1)
+        db.commit()
+        assert not vectors.has_embedding(db, 1, config)
+        assert not vectors.has_embedding(db, 1, {**config, "model_name": "old-model"})
+
+
+@pytest.mark.parametrize(
+    ("distances", "expected"),
+    [
+        ([0.694, 0.797, 0.892], [1]),  # Cat, dog, unrelated photo.
+        ([0.820, 0.871, 0.913], [1]),  # Short cat query.
+        ([0.796, 0.945, 0.955], [1]),  # Mountains.
+        ([0.895, 0.950, 1.020], []),  # No photo passes the absolute cutoff.
+        ([0.700, 0.715, 0.930], [1, 2]),  # Two similarly strong matches.
+    ],
+)
+def test_gemini_automatic_filter_uses_a_bounded_distance_window(queue_store, embedding_store, distances, expected):
+    _, factory = queue_store
+    config = {"mode": "remote", "model_provider": "google_genai", "model_name": "gemini-embedding-001"}
+    zeros = [0.0] * 3071
+    for photo_id, distance in enumerate(distances, 1):
+        with factory() as db:
+            embedding_store.store_photo_embedding(db, photo_id, [distance, *zeros], config)
+    with factory() as db:
+        query = [0.0, *zeros]
+        matches = embedding_store.search_similar_photos(db, query, config=config)
+        assert [photo_id for photo_id, _ in matches] == expected
+        manual = embedding_store.search_similar_photos(db, query, config=config, similarity_limit=1.1)
+        assert [photo_id for photo_id, _ in manual] == [1, 2, 3]
+
+
+def test_manual_threshold_restored_for_its_own_embedding_model(routes, queue_store, embedding_store):
     from src.schemas import AIModelConfigUpdate
 
     _, factory = queue_store
+
+    def save(db, name, threshold=None):
+        request = AIModelConfigUpdate(
+            mode="remote", model_provider="openai", model_name=name, similarity_limit=threshold
+        )
+        return routes.update_model_endpoint("embedding", request, db).similarity_limit
+
+    with factory() as db:
+        assert save(db, "old-model", 0.71) == 0.71
+        assert save(db, "new-model") is None
+        assert save(db, "new-model", 0.95) == 0.95
+        assert save(db, "old-model") == 0.71
+        assert save(db, "old-model") is None
+        assert save(db, "new-model") == 0.95
+        assert save(db, "old-model") is None
+
+
+def test_reindex_status_reports_a_failed_photo_and_clears_failure_on_retry(routes, queue_store, embedding_store):
+    queue, factory = queue_store
+    with factory() as db:
+        db.get(models.Photo, 1).description = "Cat"
+        db.commit()
+        _switch_embedding(routes, db, "new-model")
+        job = db.query(models.PipelineRun).one()
+        job.status = "completed-with-errors"
+        db.commit()
+        assert routes.get_reindex_status_endpoint(db) == {
+            "needed": True,
+            "total": 1,
+            "indexed": 0,
+            "state": "incomplete",
+            "failed": 1,
+        }
+    queue.enqueue_photo_run(1, queue.EMBEDDING_REINDEX_SOURCE, retry_task_name="final_embedding_task")
+    with factory() as db:
+        assert routes.get_reindex_status_endpoint(db) == {
+            "needed": True,
+            "total": 1,
+            "indexed": 0,
+            "state": "indexing",
+            "failed": 0,
+        }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_manual_rebuild_preserves_search_until_atomic_publish(
+    routes, queue_store, embedding_store, monkeypatch, fail
+):
+    from src import pipeline_tracker
+    from src.embedding_indexes import REBUILD_SOURCE
+    from src.tasks import embedding_tasks
+
+    queue, factory = queue_store
     vectors = embedding_store
-    original_rebuild = vectors.rebuild_embeddings_vss
+    config = {"mode": "remote", "model_provider": "openai", "model_name": "old-model"}
+    key = vectors.embedding_table(config)
+    monkeypatch.setattr(pipeline_tracker, "SessionLocal", factory)
+    monkeypatch.setattr(embedding_tasks, "SessionLocal", factory)
+    monkeypatch.setattr(embedding_tasks, "read_embedding_config", lambda: config)
 
-    def fail_after_rebuild(db, dimension, **kwargs):
-        original_rebuild(db, dimension, **kwargs)
-        raise RuntimeError("rebuild interrupted")
+    async def encode(text, *_args, **_kwargs):
+        if fail and "Dog" in text:
+            raise ValueError("provider error")
+        return [0, 0, 0]
 
-    monkeypatch.setattr(vectors, "rebuild_embeddings_vss", fail_after_rebuild)
+    monkeypatch.setattr(embedding_tasks, "call_embedding_model", encode)
     with factory() as db:
-        with pytest.raises(RuntimeError, match="rebuild interrupted"):
-            routes.update_model_endpoint(
-                "embedding", AIModelConfigUpdate(mode="remote", model_provider="openai", model_name="bge-small"), db
-            )
+        db.get(models.Photo, 1).description = "Cat"
+        db.get(models.Photo, 2).description = "Dog"
+        db.commit()
+        vectors.store_photo_embedding(db, 1, [1, 2, 3], config)
+        routes.rebuild_embedding_index_endpoint(key, db)
+
+    first = queue.claim_next_run()
+    assert first.source == REBUILD_SOURCE
+    await queue.execute_claimed_run(first)
+
     with factory() as db:
-        assert db.query(models.AIModelConfig).filter_by(type="embedding").one().model_name == "old-model"
-        assert vectors.current_vss_dimension(db) == 3
-        assert db.query(models.PhotoEmbedding).one().model == "old-model"
-        assert db.execute(text("SELECT rowid FROM photo_embeddings_vss")).scalars().all() == [1]
+        row = routes.list_embedding_indexes_endpoint(db)[0]
+        assert (row["rebuild_state"], row["rebuilt"]) == ("running", 1)
+        assert vectors.search_similar_photos(db, [1, 2, 3], similarity_limit=0.1, config=config) == [(1, 0)]
+
+    await queue.execute_claimed_run(queue.claim_next_run())
+    with factory() as db:
+        row = routes.list_embedding_indexes_endpoint(db)[0]
+        assert row["rebuild_state"] == ("failed" if fail else "ready")
+        assert vectors.search_similar_photos(db, [1, 2, 3], similarity_limit=0.1, config=config) == (
+            [(1, 0)] if fail else []
+        )
+        if not fail:
+            assert sorted(vectors.search_similar_photos(db, [0, 0, 0], similarity_limit=0.1, config=config)) == [
+                (1, 0),
+                (2, 0),
+            ]
 
 
-def test_standalone_vector_rebuild_still_commits(queue_store, embedding_store):
+def test_only_saved_index_can_be_deleted(routes, queue_store, embedding_store):
+    from fastapi import HTTPException
+
     _, factory = queue_store
     vectors = embedding_store
+    old = {"mode": "remote", "model_provider": "openai", "model_name": "old-model"}
+    new = {**old, "model_name": "new-model"}
     with factory() as db:
-        assert vectors.current_vss_dimension(db) == 3
-        vectors.rebuild_embeddings_vss(db, 512)
+        vectors.store_photo_embedding(db, 1, [1, 2, 3], old)
+        _switch_embedding(routes, db, "new-model")
+        db.rollback()
+        vectors.store_photo_embedding(db, 1, [1, 2, 3], new)
     with factory() as db:
-        assert vectors.current_vss_dimension(db) == 512
-        assert db.query(models.PhotoEmbedding).count() == 0
-
-
-def test_standalone_vector_ddl_failure_restores_old_storage(queue_store, embedding_store):
-    from sqlalchemy import text
-    from sqlalchemy.exc import OperationalError
-
-    _, factory = queue_store
-    vectors = embedding_store
-    with factory() as db:
-        with pytest.raises(OperationalError):
-            vectors.rebuild_embeddings_vss(db, 0)
-    with factory() as db:
-        assert vectors.current_vss_dimension(db) == 3
-        assert db.query(models.PhotoEmbedding).count() == 1
-        assert db.execute(text("SELECT rowid FROM photo_embeddings_vss")).scalars().all() == [1]
+        with pytest.raises(HTTPException) as exc:
+            routes.delete_embedding_index_endpoint(vectors.embedding_table(new), db)
+        assert exc.value.status_code == 409
+        assert routes.delete_embedding_index_endpoint(vectors.embedding_table(old), db) == {"deleted": True}
+        assert not vectors.has_embedding(db, 1, old)
+        assert vectors.has_embedding(db, 1, new)
+        assert db.get(models.Photo, 1) is not None

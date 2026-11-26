@@ -6,6 +6,7 @@ import {
     getModelConfigs,
     getPipelineRuns,
     getSettings,
+    getWatchers,
     updateSetting,
 } from '@/api/client'
 import type { AIModelConfig, PipelineRun } from '@/types/api'
@@ -16,16 +17,17 @@ export const REPLAY_TOUR_EVENT = 'photorag:replay-onboarding-tour'
 const PREVIEW_DURATION_MS = 3 * 60 * 1000
 const REFRESH_INTERVAL_MS = 3000
 const NO_WORK_GRACE_MS = 10_000
-const TOUR_SLIDE_DURATION_MS = 8000
 const PIPELINE_PAGE_SIZE = 100
 
-type Stage = 'checking' | 'preview' | 'no-models' | 'gallery' | 'tour' | 'hidden'
+type Stage = 'add-photos' | 'watcher-unavailable' | 'results-hint' | 'checking' | 'preview' | 'no-models' | 'gallery' | 'tour' | 'hidden'
 
-const TOUR_SLIDES = [
-    'semanticSearch',
-    'agentChat',
-    'duplicates',
-    'foldersProcessing',
+const TOUR_STEPS = [
+    { key: 'semanticSearch', path: '/search' },
+    { key: 'gallery', path: '/' },
+    { key: 'processing', path: '/processing' },
+    { key: 'folders', path: '/folders' },
+    { key: 'models', path: '/models' },
+    { key: 'settings', path: '/settings' },
 ] as const
 
 export function hasUsablePhotoModel(configs: AIModelConfig[]): boolean {
@@ -57,15 +59,19 @@ export function FirstRunOnboarding({ enabled }: { enabled: boolean }) {
     const location = useLocation()
     const navigate = useNavigate()
     const [stage, setStage] = useState<Stage>('checking')
+    const [incomingPath, setIncomingPath] = useState('')
+    const [checkingWork, setCheckingWork] = useState(false)
+    const [hasActivePhotos, setHasActivePhotos] = useState(false)
+    const [showTourButton, setShowTourButton] = useState(false)
     const [tourIndex, setTourIndex] = useState(0)
-    const [paused, setPaused] = useState(false)
+    const [anchor, setAnchor] = useState<DOMRect | null>(null)
+    const tourStep = TOUR_STEPS[tourIndex]
     const [saving, setSaving] = useState(false)
     const [saveFailed, setSaveFailed] = useState(false)
     const previewStartedAt = useRef(0)
     const previewHasWork = useRef(false)
     const cardRef = useRef<HTMLElement | null>(null)
     const focusReturnRef = useRef<HTMLElement | null>(null)
-    const previousPath = useRef(location.pathname)
     const navigateRef = useRef(navigate)
     const finishInFlight = useRef(false)
     navigateRef.current = navigate
@@ -95,7 +101,7 @@ export function FirstRunOnboarding({ enabled }: { enabled: boolean }) {
         if (!card) return
 
         const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-        if (isModal) focusReturnRef.current = previousFocus
+        focusReturnRef.current = previousFocus
         if (stage === 'tour') card.focus()
         else {
             const firstControl = card.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])')
@@ -141,6 +147,21 @@ export function FirstRunOnboarding({ enabled }: { enabled: boolean }) {
             .then(async settings => {
                 if (settings.onboarding_completed === 'true') {
                     if (active) setStage('hidden')
+                    return
+                }
+                let source: string | undefined
+                try {
+                    const paths: unknown = JSON.parse(settings.setup_wizard_watchers ?? '[]')
+                    if (Array.isArray(paths) && paths.length > 0 && typeof paths[0] === 'string') source = paths[0]
+                } catch {
+                    // Legacy settings may not contain a saved wizard watcher.
+                }
+                if (source) {
+                    const watchers = await getWatchers().catch(() => [])
+                    if (!active) return
+                    setIncomingPath(source)
+                    setStage(watchers.some(watcher => watcher.path === source && watcher.status === 'active')
+                        ? 'add-photos' : 'watcher-unavailable')
                     return
                 }
                 const configs = await getModelConfigs()
@@ -203,56 +224,110 @@ export function FirstRunOnboarding({ enabled }: { enabled: boolean }) {
         }
     }, [stage, showGallery])
 
-    useEffect(() => {
-        if (stage !== 'tour' || paused) return
-        const timer = window.setTimeout(() => {
-            if (tourIndex === TOUR_SLIDES.length - 1) void finishOnboarding()
-            else setTourIndex(index => index + 1)
-        }, TOUR_SLIDE_DURATION_MS)
-        return () => window.clearTimeout(timer)
-    }, [finishOnboarding, paused, stage, tourIndex])
+    const selectTourStep = useCallback((index: number) => {
+        setAnchor(null)
+        setTourIndex(index)
+        navigateRef.current(TOUR_STEPS[index].path, { replace: true })
+    }, [])
 
     useEffect(() => {
-        if (stage === 'tour' && previousPath.current !== location.pathname) {
+        if (stage !== 'tour') return
+        if (location.pathname !== tourStep.path) {
             void finishOnboarding(true)
+            return
         }
-        previousPath.current = location.pathname
-    }, [finishOnboarding, location.pathname, stage])
+        let target: HTMLElement | null = null
+        const selector = `[data-tour-anchor="${tourStep.key}"]`
+        const update = () => {
+            const next = document.querySelector<HTMLElement>(selector)
+            if (next !== target) {
+                target = next
+                target?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+            }
+            const rect = target?.getBoundingClientRect()
+            setAnchor(rect && rect.width > 0 && rect.height > 0 ? rect : null)
+        }
+        const observer = new MutationObserver(update)
+        observer.observe(document.querySelector('.app-main') ?? document.body, {
+            childList: true, subtree: true,
+        })
+        document.addEventListener('scroll', update, true)
+        window.addEventListener('resize', update)
+        const escape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.defaultPrevented) void finishOnboarding()
+        }
+        document.addEventListener('keydown', escape)
+        update()
+        return () => {
+            observer.disconnect()
+            document.removeEventListener('scroll', update, true)
+            document.removeEventListener('keydown', escape)
+            window.removeEventListener('resize', update)
+        }
+    }, [finishOnboarding, location.pathname, stage, tourStep])
 
     useEffect(() => {
         if (!enabled) return
         const replay = () => {
-            previousPath.current = '/'
             finishInFlight.current = false
-            setTourIndex(0)
-            setPaused(false)
             setSaveFailed(false)
+            selectTourStep(0)
             setStage('tour')
-            navigateRef.current('/', { replace: true })
         }
         window.addEventListener(REPLAY_TOUR_EVENT, replay)
         return () => window.removeEventListener(REPLAY_TOUR_EVENT, replay)
-    }, [enabled])
+    }, [enabled, selectTourStep])
 
-    if (!enabled || stage === 'checking' || stage === 'hidden') return null
+    if (!enabled || stage === 'checking') return null
 
     const openTour = () => {
-        setTourIndex(0)
-        setPaused(false)
+        finishInFlight.current = false
+        selectTourStep(0)
         setStage('tour')
     }
 
+    if (stage === 'hidden') {
+        return showTourButton ? (
+            <button type="button" className="first-run-onboarding__launch" onClick={openTour}>
+                {t('onboarding.openTour')}
+            </button>
+        ) : null
+    }
+
+    const showResultHint = async () => {
+        setCheckingWork(true)
+        try {
+            const runs = await getPipelineRuns('active', 1, PIPELINE_PAGE_SIZE)
+            setHasActivePhotos(runs.items.some(run => run.status === 'running'))
+        } catch {
+            setHasActivePhotos(false)
+        } finally {
+            setCheckingWork(false)
+            setStage('results-hint')
+        }
+    }
+
+    const dismissHint = async () => {
+        await finishOnboarding()
+        setShowTourButton(true)
+    }
+
     const nextSlide = () => {
-        if (tourIndex === TOUR_SLIDES.length - 1) void finishOnboarding()
-        else setTourIndex(index => index + 1)
+        if (tourIndex === TOUR_STEPS.length - 1) void finishOnboarding()
+        else selectTourStep(tourIndex + 1)
     }
 
     return (
         <div
-            className={`first-run-onboarding first-run-onboarding--${stage}`}
+            className={`first-run-onboarding first-run-onboarding--${stage}${stage === 'tour' && anchor && anchor.top > window.innerHeight / 2 ? ' first-run-onboarding--tour-top' : ''}`}
             data-testid="first-run-onboarding"
             role="presentation"
         >
+            {stage === 'tour' && anchor && anchor.bottom > 0 && anchor.top < window.innerHeight && (
+                <div className="first-run-onboarding__target" aria-hidden="true" style={{
+                    left: anchor.left, top: anchor.top, width: anchor.width, height: anchor.height,
+                }} />
+            )}
             <section
                 ref={cardRef}
                 className="first-run-onboarding__card"
@@ -262,6 +337,27 @@ export function FirstRunOnboarding({ enabled }: { enabled: boolean }) {
                 aria-live="polite"
                 tabIndex={stage === 'tour' || stage === 'no-models' || stage === 'gallery' ? -1 : undefined}
             >
+                {stage === 'add-photos' && (
+                    <>
+                        <h2 id="first-run-onboarding-title">{t('onboarding.addPhotosTitle')}</h2>
+                        <p className="first-run-onboarding__path">{t('onboarding.addPhotosBody', { path: incomingPath })}</p>
+                        <button type="button" disabled={checkingWork} onClick={() => void showResultHint()}>{t('onboarding.continuePrompt')}</button>
+                    </>
+                )}
+                {stage === 'watcher-unavailable' && (
+                    <>
+                        <h2 id="first-run-onboarding-title">{t('onboarding.watcherUnavailableTitle')}</h2>
+                        <p>{t('onboarding.watcherUnavailableBody')}</p>
+                        <button type="button" disabled={saving} onClick={() => void dismissHint()}>{t('onboarding.gotIt')}</button>
+                    </>
+                )}
+                {stage === 'results-hint' && (
+                    <>
+                        <h2 id="first-run-onboarding-title">{t('onboarding.resultsHintTitle')}</h2>
+                        <p>{t(hasActivePhotos ? 'onboarding.activePhotosBody' : 'onboarding.resultsHintBody')}</p>
+                        <button type="button" disabled={saving} onClick={() => void dismissHint()}>{t('onboarding.gotIt')}</button>
+                    </>
+                )}
                 {stage === 'preview' && (
                     <>
                         <p className="first-run-onboarding__eyebrow">{t('onboarding.previewEyebrow')}</p>
@@ -295,19 +391,16 @@ export function FirstRunOnboarding({ enabled }: { enabled: boolean }) {
                 {stage === 'tour' && (
                     <>
                         <p className="first-run-onboarding__eyebrow">
-                            {t('onboarding.tourProgress', { current: tourIndex + 1, total: TOUR_SLIDES.length })}
+                            {t('onboarding.tourProgress', { current: tourIndex + 1, total: TOUR_STEPS.length })}
                         </p>
-                        <h2 id="first-run-onboarding-title">{t(`onboarding.tour.${TOUR_SLIDES[tourIndex]}.title`)}</h2>
-                        <p>{t(`onboarding.tour.${TOUR_SLIDES[tourIndex]}.body`)}</p>
+                        <h2 id="first-run-onboarding-title">{t(`onboarding.tour.${tourStep.key}.title`)}</h2>
+                        <p>{t(`onboarding.tour.${tourStep.key}.body`)}</p>
                         <div className="first-run-onboarding__tour-actions">
-                            <button type="button" disabled={tourIndex === 0} onClick={() => setTourIndex(index => Math.max(0, index - 1))}>
+                            <button type="button" disabled={tourIndex === 0} onClick={() => selectTourStep(tourIndex - 1)}>
                                 {t('onboarding.previous')}
                             </button>
-                            <button type="button" onClick={() => setPaused(value => !value)}>
-                                {paused ? t('onboarding.resume') : t('onboarding.pause')}
-                            </button>
                             <button type="button" onClick={nextSlide} disabled={saving}>
-                                {tourIndex === TOUR_SLIDES.length - 1 ? t('onboarding.finishTour') : t('onboarding.next')}
+                                {tourIndex === TOUR_STEPS.length - 1 ? t('onboarding.finishTour') : t('onboarding.next')}
                             </button>
                         </div>
                         <button type="button" className="first-run-onboarding__quiet" disabled={saving} onClick={() => void finishOnboarding()}>

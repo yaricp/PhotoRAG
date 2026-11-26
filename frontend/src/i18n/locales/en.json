@@ -34,6 +34,7 @@
     "selected": "{{count}} of {{total}} selected",
     "archive": "Archive",
     "delete": "Delete",
+    "firstMessagePreparation": "PhotoRAG prepares the local chat model when you send your first message.",
     "warming": "The AI chat model is still warming up. Your first message may take a moment.",
     "placeholder": "Ask something about your photos...",
     "undo": "↩ Undo",
@@ -259,10 +260,12 @@
     "presetQuestions": {
       "title": "How should PhotoRAG handle your photo data?",
       "subtitle": "Your answers help choose a starting setup. You can change models and providers later.",
+      "localPhotosBlocked": "Photo processing on this computer is currently unavailable. Both options that keep photos on this computer need it.",
+      "retryLocal": "Retry local setup",
       "privacyTitle": "Where may PhotoRAG process your data?",
       "privacy": {
         "local": "Keep all processing on this computer",
-        "derivedText": "Keep photos local; allow selected text to use cloud services",
+        "derivedText": "Photo files stay on this computer. Descriptions, recognized text, and details such as capture dates or location may be sent to external AI services.",
         "cloud": "Allow selected photos and text to use cloud services"
       },
       "providersTitle": "Which provider API keys do you already have?",
@@ -274,13 +277,6 @@
         "deepl": "DeepL",
         "none": "None — I don't have a provider API key",
         "later": "I'll decide later"
-      },
-      "purposeTitle": "What will you use PhotoRAG for?",
-      "purpose": {
-        "personal": "Personal photo library",
-        "documents": "Photos of documents and text",
-        "work": "Work or business",
-        "mixed": "A mix of personal and work use"
       },
       "back": "Back",
       "continue": "Continue"
@@ -317,10 +313,23 @@
       "recommendation": "Recommended for you",
       "compare": "Compare all setups",
       "choose": "Choose {{name}}",
+      "runningOllama": "Ollama is already running. PhotoRAG will reuse installed models and download any missing models needed to get started.",
+      "chooseButton": "Choose",
       "back": "Back",
       "unavailable": "Not suitable for this computer",
       "ollamaRequired": "Ollama must be installed and running for this option.",
       "ramRequired": "This option is recommended with at least {{ram}} GB of memory.",
+      "ollamaImageTest": "Test photo processing",
+      "ollamaImageTesting": "Preparing and testing the model…",
+      "ollamaImageHint": "The test runs on this computer using a sample image. PhotoRAG may need to download a model first.",
+      "ollamaImageFailed": "PhotoRAG could not process the test image. You can retry or go back and review your privacy options.",
+      "pauseSetup": "Save and continue later",
+      "setupPaused": "Setup is paused",
+      "setupPausedBody": "Your answers are saved. PhotoRAG will check this computer again when you resume. You can close the window now.",
+      "resumeSetup": "Resume setup",
+      "checkpointError": "PhotoRAG could not save this step. You can retry without closing the window.",
+      "recheckOllama": "Check Ollama again",
+      "privacyChoiceNote": "To allow more data to be sent, go back and change your privacy choice.",
       "cloudChoiceNote": "No setup fully matches these preferences. Compare the choices below; cloud options send selected photo data to the provider.",
       "windowsLocalNotice": "The Windows build does not include built-in local models. Install Ollama for local processing, or choose a clearly labeled cloud setup below.",
       "installOllama": "Install Ollama",
@@ -363,6 +372,16 @@
         "title": "OpenAI cloud",
         "description": "Use OpenAI's cloud services for supported tasks. Provider account terms and charges may apply."
       }
+    },
+    "firstRunFolders": {
+      "title": "Folders for your photos",
+      "description": "After launch, PhotoRAG moves new photos from the incoming folder to the storage folder and sorts them by date. Photos already in the incoming folder stay where they are.",
+      "incomingPrompt": "Choose the folder where you will put photos for processing.",
+      "storagePrompt": "Choose the folder where your sorted photos will be stored.",
+      "chooseIncoming": "Choose incoming folder",
+      "chooseStorage": "Choose storage folder",
+      "overlap": "Choose two separate folders. Neither folder can be inside the other.",
+      "error": "Could not choose or save your folders. Please try again."
     },
     "folderWorkflow": {
       "title": "Choose your folder workflow",
@@ -442,6 +461,9 @@
       "nllbNotice": "⚠️ NLLB-200 (translation model) is licensed under CC BY-NC 4.0 — non-commercial use only. For commercial use, switch to a remote translation API in the next step."
     },
     "stepModelConfig": {
+      "preparationTitle": "Preparing your setup",
+      "providerKey": "{{provider}} API key",
+      "deferProviderKey": "You can add the key later in Models. Features that use this service will wait until it is connected.",
       "title": "Configure AI Models",
       "subtitle": "Choose how each task runs: built-in local model, local Ollama, or a cloud API.",
       "loadingModels": "Loading model configurations…",
@@ -489,7 +511,7 @@
       "remoteClipHint": "Remote CLIP uses a vision LLM to classify tags. You can reuse your vision model here.",
       "deepLHint": "Enter your DeepL API key below. Model name is not used.",
       "similarityThreshold": "Similarity threshold",
-      "similarityHint": "L2 distance cutoff — lower is stricter. Leave blank to auto-scale.",
+      "similarityHint": "L2 distance cutoff. Lower is stricter. Leave blank for automatic filtering for this model.",
       "suggestions": "Suggestions:",
       "localPlaceholder": "e.g. Qwen/Qwen2-VL-2B-Instruct",
       "remotePlaceholder": "e.g. gpt-4o-mini",
@@ -531,6 +553,16 @@
     }
   },
   "onboarding": {
+    "addPhotosTitle": "Add your first photos",
+    "addPhotosBody": "Copy or move one or more photos to the incoming folder ({{path}}). PhotoRAG will move them to your storage folder and sort them by date. Then click Continue.",
+    "continuePrompt": "Continue",
+    "resultsHintTitle": "Processing and results",
+    "activePhotosBody": "PhotoRAG is processing your photos. Check progress in Processing. Results will appear in Gallery.",
+    "resultsHintBody": "Check progress in Processing. Results are available in Gallery as photos are processed.",
+    "gotIt": "Got it",
+    "openTour": "App tour",
+    "watcherUnavailableTitle": "The incoming folder is not active",
+    "watcherUnavailableBody": "Check the incoming folder on the Folders page before adding photos.",
     "previewEyebrow": "Your first run",
     "previewTitle": "See your photos come to life",
     "previewBody": "This is the Processing tab. It shows live progress, and you can control processing here whenever you need. This preview demonstrates PhotoRAG working on your photos.",
@@ -552,6 +584,26 @@
     "finishTour": "Finish tour",
     "saveError": "Could not save onboarding progress. Please try again.",
     "tour": {
+      "gallery": {
+        "title": "See photos in Gallery",
+        "body": "Use these filters to narrow down your library by date, tag, category or location."
+      },
+      "processing": {
+        "title": "Follow photo processing",
+        "body": "Switch between active and completed work to see the progress of your photos."
+      },
+      "folders": {
+        "title": "Set up photo folders",
+        "body": "Choose the folder where you add incoming photos and the folder where PhotoRAG stores them."
+      },
+      "models": {
+        "title": "Choose the models PhotoRAG uses",
+        "body": "Here you can change the models used for photo analysis, search and chat."
+      },
+      "settings": {
+        "title": "Adjust app settings",
+        "body": "Change the language and default folder here. You can also replay this tour from Settings."
+      },
       "semanticSearch": {
         "title": "Find photos by meaning",
         "body": "Describe a scene, object, or moment in your own words to find matching photos."
@@ -716,7 +768,28 @@
     "ollamaDownloadError": "Ollama model is not ready: {{error}}. Correct the problem and save again to retry.",
     "modelLoading": "loading in the background. Status updates are shown on this page.",
     "modelRemote": "now using the remote API.",
-    "reindexNeeded": "The embedding model changed — all photos need to be re-indexed. Run the pipeline again on your photo folders to rebuild the search index.",
+    "indexHeading": "Search indexes",
+    "indexActive": "Active",
+    "indexSaved": "Saved",
+    "indexCount": "{{indexed}} of {{total}} photos",
+    "indexUnknown": "Unknown model ({{id}})",
+    "indexActions": "Index actions for {{model}}",
+    "indexRebuild": "Rebuild index",
+    "indexDelete": "Delete index",
+    "indexCancel": "Cancel",
+    "indexConfirm": "Confirm index action",
+    "indexConfirmRebuild": "PhotoRAG will rebuild the search index for {{total}} photos from saved data. Search stays available during the rebuild.",
+    "indexConfirmDelete": "Delete the index for {{model}}? Photos, descriptions and tags are kept. Selecting this model again rebuilds its index.",
+    "indexRebuilding": "Rebuilding search: {{rebuilt}} of {{total}} photos.",
+    "indexRebuildFailed": "Rebuild failed. The previous search index is still available.",
+    "indexLoadError": "Could not load search indexes.",
+    "reindexNeeded": "Missing search vectors are queued automatically.",
+    "reindexCoverage": "Indexing search: {{indexed}} of {{total}} photos.",
+    "reindexChecking": "Checking the search index…",
+    "reindexReady": "Search is ready.",
+    "reindexIncomplete": "Search index incomplete: {{indexed}} of {{total}} photos.",
+    "reindexFailed": "Failed photos: {{count}}.",
+    "reindexDismiss": "Dismiss search status",
     "gotIt": "Got it",
     "status": {
       "ready": "Ready",

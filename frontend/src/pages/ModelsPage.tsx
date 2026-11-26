@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
+import { EmbeddingIndexes } from '@/components/ui/EmbeddingIndexes'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { getModelConfigs, getOllamaPolicyStatus, updateModelConfig, getSystemStatus } from '@/api/client'
@@ -178,13 +179,16 @@ export function ModelsPage() {
         setOllamaErrors(prev => ({ ...prev, [type]: '' }))
         setConfigs(prev => prev.map(c => {
             if (c.type !== type) return c
-            if (field === 'mode') return changeProcessingMode(c, value)
-            if (field === 'model_provider') return changeProvider(c, value)
+            const modelChanged = c.type === 'embedding' && c[field] !== value &&
+                (field === 'mode' || field === 'model_provider' || field === 'model_name' || field === 'url')
+            const config = modelChanged ? { ...c, similarity_limit: undefined } : c
+            if (field === 'mode') return changeProcessingMode(config, value)
+            if (field === 'model_provider') return changeProvider(config, value)
             if (field === 'similarity_limit') {
                 const num = parseFloat(value)
                 return { ...c, similarity_limit: isNaN(num) ? undefined : num }
             }
-            return { ...c, [field]: value }
+            return { ...config, [field]: value }
         }))
     }
 
@@ -267,7 +271,7 @@ export function ModelsPage() {
                         })
                         : null
                     return <div key={config.id} className="model-card">
-                        <div className="model-card__header">
+                        <div className="model-card__header" data-tour-anchor={config.type === 'embedding' ? 'models' : undefined}>
                             <h2 className="model-card__title">
                                 {config.mode === 'local' || config.model_provider === 'ollama'
                                     ? <ServerIcon className="model-card__icon model-card__icon--local" />
@@ -487,6 +491,7 @@ export function ModelsPage() {
                                 ) : t('models.save')}
                             </button>
                         </div>
+                        {config.type === 'embedding' && <EmbeddingIndexes />}
                     </div>
                 })}
             </div>

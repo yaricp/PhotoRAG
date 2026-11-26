@@ -1,36 +1,67 @@
-import React, { useState, useEffect } from 'react'
-import { getReindexStatus } from '@/api/client'
+import React, { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
+import { getReindexStatus, MODEL_CONFIGS_CHANGED_EVENT, type ReindexStatus } from '@/api/client'
 import './PipelineWarningBanner.css'
 
 export function EmbeddingReindexBanner() {
-    const [status, setStatus] = useState<{ needed: boolean; total: number; indexed: number } | null>(null)
+    const { t } = useTranslation()
+    const [status, setStatus] = useState<ReindexStatus | null>(null)
+    const [revision, setRevision] = useState(0)
+    const [showReady, setShowReady] = useState(false)
     const [dismissed, setDismissed] = useState(false)
 
     useEffect(() => {
-        getReindexStatus()
-            .then(setStatus)
-            .catch(() => {})
+        function onConfigChange(event: Event) {
+            if ((event as CustomEvent<string>).detail !== 'embedding') return
+            setStatus(null)
+            setDismissed(false)
+            setShowReady(true)
+            setRevision(value => value + 1)
+        }
+        window.addEventListener(MODEL_CONFIGS_CHANGED_EVENT, onConfigChange)
+        return () => window.removeEventListener(MODEL_CONFIGS_CHANGED_EVENT, onConfigChange)
     }, [])
 
-    if (!status?.needed || dismissed) return null
+    useEffect(() => {
+        let active = true
+        let timer: ReturnType<typeof setTimeout>
+        async function refresh() {
+            const current = await getReindexStatus().catch(() => null)
+            if (!active) return
+            if (current) {
+                setStatus(current)
+                if (current.needed) setShowReady(true)
+            }
+            timer = setTimeout(refresh, current?.needed ? 2000 : 5000)
+        }
+        void refresh()
+        return () => {
+            active = false
+            clearTimeout(timer)
+        }
+    }, [revision])
 
-    const missing = status.total - status.indexed
+    if (dismissed || (!showReady && !status?.needed)) return null
+
+    const counts = { indexed: status?.indexed, total: status?.total }
+    const warning = status?.state === 'incomplete' || Boolean(status?.failed)
+    const message = !status ? t('models.reindexChecking')
+        : status.state === 'ready' ? t('models.reindexReady')
+        : status.state === 'indexing' ? t('models.reindexCoverage', counts)
+        : t('models.reindexIncomplete', counts)
 
     return (
-        <div className="pipeline-warning-banner" role="alert">
-            <span className="pipeline-warning-banner__icon">⚠</span>
+        <div className={`pipeline-warning-banner${warning ? '' : ' pipeline-warning-banner--status'}`} role="status">
             <span className="pipeline-warning-banner__text">
-                <strong>Embedding model changed — semantic search is incomplete.</strong>
-                {' '}
-                {missing} of {status.total} photo{status.total !== 1 ? 's' : ''} need
-                {status.total === 1 ? 's' : ''} re-indexing.
-                {' '}
-                Run the pipeline on your photo folders to rebuild the search index.
+                {message}
+                {!!status?.failed && (' ' + t('models.reindexFailed', { count: status.failed }))}
+                {status?.needed && <> <Link to="/processing">{t('processing.title')}</Link></>}
             </span>
             <button
                 className="pipeline-warning-banner__dismiss"
                 onClick={() => setDismissed(true)}
-                aria-label="Dismiss warning"
+                aria-label={t('models.reindexDismiss')}
             >
                 ✕
             </button>

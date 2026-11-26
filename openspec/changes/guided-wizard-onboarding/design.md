@@ -1,3 +1,23 @@
+## First-run feedback revision (0.1.6 pre1)
+
+The revised requirements in `specs/setup-wizard/spec.md` and `specs/first-run-onboarding/spec.md` and tasks 11.1–11.21 supersede older decisions below where they conflict. In particular, document content does not choose OCR placement; privacy and preset choice do. Detailed per-role settings are no longer mandatory during first run. The selected configuration drives automatic preparation, which completes before a single watcher folder pair is selected. Onboarding starts by waiting for watcher readiness and inviting the user to add photos, then explains processing, results and semantic search. Model consolidation is an evidence-based evaluation, not an assumption that a particular runtime supports a multimodal chat model.
+
+## Implementation order after the wizard walkthroughs
+
+The target flow is language and welcome → computer check → privacy choices → contextual provider or local setup → recommendation → automatic preparation → two folders → launch → two short first-run prompts → optional product tour. The hardware and question matrix defines the decision rules and recovery transitions.
+
+| Slice | Tasks | Acceptance before moving on |
+| --- | --- | --- |
+| 1. Computer check and decisions | 11.6, 11.17–11.21 | Implement the decision rules as testable logic driven by capability results and explicit user actions. Cover Back, retry, shared local-photo blockers, and save/resume. Distinguish Ollama responding from model inference working. Keep Windows integration readiness separate from simulated test results. |
+| 2. Presets, providers and preparation | 11.3–11.5, 11.8–11.9, 11.13–11.15 | Make the selected preset the source of truth for model identities and downloads. Test privacy disclosures, model-specific licensing, provider selection and credential deferral. Apply the preset without a detailed editor. Automatically prepare dependencies and the models needed for the first photo. Verify reuse, partial failures and retry. |
+| 3. Folder setup | 11.10–11.12 | Persist one validated incoming and destination pair. Verify accessible controls at supported window sizes and with long paths. Keep folder management and scanning available in the running app. |
+| 4. First launch | 11.16 | Use the actual saved incoming path and watcher state. Check truthful progress copy, dismissal, and the bottom-right button that starts the optional tour. |
+| 5. Integrated verification | 10.2–10.7 and remaining checks above | Run focused and full automated suites, strict OpenSpec validation and a packaged first-run pass. Record platform, hardware, model versions, cache state and time to the first processed photo. Report Windows/Linux cases separately until exercised on those systems. |
+
+Start each behavior change with a failing regression test. Use controlled runtime results for decision tests and packaged runs for actual runtime compatibility. Keep credentials out of wizard checkpoints and diagnostics. Persist only the answers and checkpoint needed to resume. Recheck hardware and services on resume and discard stale recommendations when inputs change.
+
+Minimum end-to-end cases: macOS with a fresh built-in setup, Linux with cached Ollama winning the recommendation, Windows with working local Ollama, Windows with a shared local-photo failure and explicit cloud opt-in, hybrid with cloud text only, and cloud setup with a deferred key. Exercise invalid folder pairs, preparation recovery, and first launch both with and without detected photos.
+
 ## Context
 
 The setup wizard (`frontend/src/pages/SetupWizard/index.tsx:15-17`) runs `language → welcome → install-deps → init-db → model-config → downloading → done` entirely outside React Router (`App.tsx:15,63-69`). The backend starts only at the very end: `setup:complete` (`electron/main/ipc.ts:283-318`) writes the `setup_done` marker and then calls `startBackend()`. During the wizard the backend is not running, so no HTTP API is available — yet the wizard already writes to the database via IPC-spawned Python scripts (`setup:save-model-configs`, `ipc.ts:397`, which spawns venv Python with a direct SQLAlchemy script).

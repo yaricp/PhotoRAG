@@ -96,7 +96,8 @@ class AIModelRegistry:
                     logger.info("[registry] Warming up Qwen-VL Vision Generator...")
                     from src.ai.vision import QwenVisionGenerator
 
-                    self._vision_generator = QwenVisionGenerator()
+                    config = self.get_model_config("vision")
+                    self._vision_generator = QwenVisionGenerator(config.model_name if config else None)
                     logger.info("[registry] Qwen-VL Vision Generator ready ✓")
                     # else:
                     #     logger.info("[registry] Vision mode=remote, using API client.")
@@ -135,12 +136,9 @@ class AIModelRegistry:
                     # if mode == "local":
                     logger.info("[registry] Warming up Nomic Embedder...")
                     model_name = self.embedding_settings.PHOTO_EMBEDDER_MODEL
-                    from sentence_transformers import SentenceTransformer
+                    from src.ai.embedding import load_local_embedder
 
-                    model = SentenceTransformer(
-                        model_name,
-                        trust_remote_code=True,
-                    )
+                    model = load_local_embedder(model_name)
                     model.max_seq_length = 512
                     model.name = model_name
                     self._nomic_embedder = model

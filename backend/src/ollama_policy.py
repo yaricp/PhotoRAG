@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 DEFAULT_URL = 'http://localhost:11434'
 INFERENCE_TIMEOUT = 120.0
 OCR_INFERENCE_TIMEOUT = 300.0
+OCR_MAX_OUTPUT_TOKENS = 2048
 IMAGE_ROLES = frozenset({'vision', 'ocr', 'clip'})
 
 
@@ -261,9 +262,12 @@ class OllamaClient:
                 remaining = deadline - (time.monotonic() - self._started)
                 if remaining <= 0:
                     raise TimeoutError('Ollama inference queue deadline exceeded')
+                options = {'num_ctx': self.policy.effective_num_ctx}
+                if self.role == 'ocr' and endpoint == '/api/chat':
+                    options['num_predict'] = OCR_MAX_OUTPUT_TOKENS
                 result = _request(
                     self.base_url + endpoint,
-                    {'model': self.model_name, 'options': {'num_ctx': self.policy.effective_num_ctx}, **payload},
+                    {'model': self.model_name, 'options': options, **payload},
                     remaining,
                 )
                 return validate(result)
@@ -312,6 +316,14 @@ class OllamaClient:
             converted.append({'role': role, 'content': content, **({'images': images} if images else {})})
 
         def validate(result):
+            if (
+                self.role == 'ocr'
+                and result.get('done_reason') == 'length'
+                and (result.get('eval_count') or 0) >= OCR_MAX_OUTPUT_TOKENS
+            ):
+                raise ValueError(
+                    'OCR reached the output limit. The text is incomplete. Try another OCR model or split the document.'
+                )
             if (
                 result.get('done_reason') == 'length'
                 or result.get('prompt_eval_count', 0) >= self.policy.effective_num_ctx - 256

@@ -1,6 +1,6 @@
 {
   "name": "photo-describer-frontend",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "license": "MIT",
   "private": true,
   "main": "out/main/index.js",
@@ -38,6 +38,7 @@
       "output": "dist-electron"
     },
     "mac": {
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
       "category": "public.app-category.photography",
       "target": [
         {

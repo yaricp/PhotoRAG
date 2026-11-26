@@ -37,12 +37,17 @@ function localBaseUrl(value?: string): string {
     return url.origin
 }
 
-function ollamaExecutable(): string {
-    if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-        const installed = join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama.exe')
-        if (existsSync(installed)) return installed
-    }
-    return 'ollama'
+export function ollamaExecutable(
+    platform = process.platform,
+    localAppData = process.env.LOCALAPPDATA,
+    fileExists = existsSync,
+): string {
+    const candidates = platform === 'win32'
+        ? localAppData ? [join(localAppData, 'Programs', 'Ollama', 'ollama.exe')] : []
+        : platform === 'darwin'
+            ? ['/opt/homebrew/bin/ollama', '/usr/local/bin/ollama', '/Applications/Ollama.app/Contents/Resources/ollama']
+            : ['/usr/local/bin/ollama', '/usr/bin/ollama']
+    return candidates.find(fileExists) ?? 'ollama'
 }
 
 async function ensureServer(baseUrl: string): Promise<void> {
@@ -69,7 +74,7 @@ async function ensureServer(baseUrl: string): Promise<void> {
 export async function listOllamaModels(url?: string): Promise<string[]> {
     const baseUrl = localBaseUrl(url)
     await ensureServer(baseUrl)
-    const response = await fetch(`${baseUrl}/api/tags`)
+    const response = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(5000), redirect: 'error' })
     if (!response.ok) throw new Error(`Ollama model list failed (${response.status}).`)
     const data = await response.json() as { models?: Array<{ name: string }> }
     return (data.models ?? []).map(model => model.name)
@@ -78,7 +83,7 @@ export async function listOllamaModels(url?: string): Promise<string[]> {
 export async function getOllamaInventory(url?: string): Promise<OllamaInventory> {
     const baseUrl = localBaseUrl(url)
     await ensureServer(baseUrl)
-    const response = await fetch(`${baseUrl}/api/tags`)
+    const response = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(5000), redirect: 'error' })
     if (!response.ok) throw new Error(`Ollama model list failed (${response.status}).`)
     const data = await response.json() as { models?: Array<{ name: string; size: number; digest: string }> }
     const models = data.models ?? []
@@ -201,4 +206,40 @@ export function pullOllamaModel(
 export function cancelOllamaPulls(): void {
     for (const operation of pulls.values()) operation.controller.abort()
     pulls.clear()
+}
+
+// A generated 64×64 red RGB sample. The setup check never reads user photos.
+const SETUP_IMAGE = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAb0lEQVR4nO3PAQkAAAyEwO9feoshgnABdLep8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3IPanc8OLDQitxAAAAAElFTkSuQmCC'
+const SETUP_IMAGE_MODEL = 'qwen3-vl:2b-instruct'
+const SETUP_OLLAMA_URL = 'http://127.0.0.1:11434'
+
+export async function checkOllamaImageInference(): Promise<'ready' | 'failed'> {
+    try {
+        const response = await fetch(`${SETUP_OLLAMA_URL}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            redirect: 'error',
+            signal: AbortSignal.timeout(90_000),
+            body: JSON.stringify({
+                model: SETUP_IMAGE_MODEL,
+                messages: [{ role: 'user', content: 'Describe the image in one short sentence.', images: [SETUP_IMAGE] }],
+                stream: false,
+                options: { num_predict: 32 },
+            }),
+        })
+        if (!response.ok) return 'failed'
+        const data = await response.json()
+        const content = data?.message?.content
+        return typeof content === 'string' && content.trim() ? 'ready' : 'failed'
+    } catch {
+        return 'failed'
+    }
+}
+
+export async function prepareOllamaImageCheck(onProgress: (progress: OllamaPullProgress) => void) {
+    const installed = await listOllamaModels(SETUP_OLLAMA_URL)
+    if (!installed.includes(SETUP_IMAGE_MODEL)) {
+        await pullOllamaModel(SETUP_IMAGE_MODEL, SETUP_OLLAMA_URL, onProgress)
+    }
+    return checkOllamaImageInference()
 }

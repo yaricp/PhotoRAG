@@ -17,38 +17,44 @@ interface InstallProgress {
 
 export function StepInstallDeps({ onDone }: Props) {
     const { t } = useTranslation()
-    const [installing, setInstalling] = useState(false)
+    const [attempt, setAttempt] = useState(0)
     const [progress, setProgress] = useState(0)
     const [logLine, setLogLine] = useState('')
     const [installProgress, setInstallProgress] = useState<InstallProgress | null>(null)
     const [lastActivity, setLastActivity] = useState('')
     const [error, setError] = useState<string | null>(null)
-    const startedRef = useRef(false)
+    const installation = useRef<Promise<void> | null>(null)
 
     useEffect(() => {
-        window.electronAPI.onInstallDepsProgress((data) => {
+        const unsubscribe = window.electronAPI.onInstallDepsProgress((data) => {
             setProgress(data.percent)
             setLogLine(data.line)
             setInstallProgress(data)
             setLastActivity(new Date().toLocaleTimeString())
         })
+        return () => { unsubscribe?.() }
     }, [])
 
     const isInstallingPackages = installProgress?.phase === 'installing-packages'
 
-    const handleInstall = async () => {
-        if (startedRef.current) return
-        startedRef.current = true
-        setInstalling(true)
+    useEffect(() => {
+        let active = true
+        installation.current ??= window.electronAPI.installDeps()
+        installation.current.then(
+            () => { if (active) onDone() },
+            (reason: unknown) => { if (active) setError(String(reason)) },
+        )
+        return () => { active = false }
+    }, [attempt, onDone])
+
+    const retry = () => {
+        installation.current = null
+        setProgress(0)
+        setLogLine('')
+        setLastActivity('')
+        setInstallProgress(null)
         setError(null)
-        try {
-            await window.electronAPI.installDeps()
-            onDone()
-        } catch (e) {
-            startedRef.current = false
-            setError(String(e))
-            setInstalling(false)
-        }
+        setAttempt(value => value + 1)
     }
 
     return (
@@ -56,19 +62,7 @@ export function StepInstallDeps({ onDone }: Props) {
             <h2>{t('wizard.stepInstallDeps.title')}</h2>
             <p>{t('wizard.stepInstallDeps.subtitle')}</p>
 
-            {!installing && !error && (
-                <div className="wizard-actions">
-                    <button
-                        className="wizard-btn wizard-btn--primary"
-                        onClick={handleInstall}
-                        disabled={installing}
-                    >
-                        {t('wizard.stepInstallDeps.installButton')}
-                    </button>
-                </div>
-            )}
-
-            {installing && (
+            {!error && (
                 <div className="wizard-progress-wrap">
                     <div
                         role="progressbar"
@@ -109,7 +103,7 @@ export function StepInstallDeps({ onDone }: Props) {
                     <p>{t('wizard.stepInstallDeps.errorMessage', { error })}</p>
                     <button
                         className="wizard-btn wizard-btn--primary"
-                        onClick={handleInstall}
+                        onClick={retry}
                     >
                         {t('wizard.stepInstallDeps.retryButton')}
                     </button>

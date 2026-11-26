@@ -1,45 +1,37 @@
 ## ADDED Requirements
 
-### Requirement: First application start after the wizard shows live processing
+### Requirement: First launch shows two short prompts
 
-After the wizard completes and the application starts for the first time, the application SHALL show the Processing view with live progress for up to 3 minutes or until the first AI processing phase has no remaining unfinished tasks for the wizard-triggered work, whichever comes first, accompanied by explanatory copy stating that this is the Processing tab, that the user can control processing there in the future, and that this is a demonstration.
+Once the configured watcher is active, the application SHALL show the incoming folder and this prompt with a nearby Continue button. Substitute the selected folder path for `{{incomingFolderPath}}`:
 
-#### Scenario: Processing preview runs with real work
+> Скопируйте или переместите во входную папку ({{incomingFolderPath}}) одну или несколько фотографий. PhotoRAG переместит их в папку хранения и разложит по дате. После этого нажмите «Продолжить».
 
-- **WHEN** the first application start follows a wizard that configured folders with photos to process
-- **THEN** the Processing view is shown with live phase/task progress for the running work
-- **AND** copy explains this is the Processing tab and that the user manages processing there later
+#### Scenario: User continues after adding photos
 
-#### Scenario: Time or phase budget ends the preview
+- **WHEN** the user presses Continue and processing is active
+- **THEN** show a second prompt with a nearby «Понятно» button:
 
-- **WHEN** 3 minutes elapse or the first AI phase completes for the previewed work, whichever happens first
-- **THEN** the onboarding advances to the Gallery reveal
+> Сейчас программа обрабатывает ваши фото. Прогресс можно посмотреть на вкладке «Обработка», а результаты появятся на вкладке «Галерея».
 
-#### Scenario: No usable model is configured
+#### Scenario: No active processing is detected
 
-- **WHEN** the wizard completed without a usable vision or tagging model (for example, a remote provider without an API key)
-- **THEN** the processing preview is skipped
-- **AND** a short explanatory card points the user to the Models page instead
-- **AND** onboarding continues to the Gallery reveal
+- **WHEN** the user presses Continue before work is detected or after it finishes
+- **THEN** show where to find progress and results with wording that reflects the actual state
 
-### Requirement: Onboarding reveals results in the Gallery
+#### Scenario: User dismisses the prompts
 
-After the processing preview (or its skip), onboarding SHALL navigate to the Gallery where the wizard-processed photos appear progressively as their processing completes, making the connection between processing and results visible.
-
-#### Scenario: Photos appear as they become ready
-
-- **WHEN** onboarding shows the Gallery while processing is still running
-- **THEN** already-processed photos are visible in the Gallery
-- **AND** remaining photos appear as their processing finishes
+- **WHEN** the user presses «Понятно»
+- **THEN** dismiss the prompts and show «Обзор программы» in the bottom-right corner
+- **AND** launch the slideshow only when the user selects that button
 
 ### Requirement: Onboarding ends with a skippable product tour
 
-Onboarding SHALL conclude with a product tour demonstrating core capabilities (semantic search, agent chat, duplicate detection, folder/processing management), advanced automatically on a timer but controllable manually (next, previous, pause), with a persistent skip action; skipping or finishing the tour ends onboarding and leaves the user in the application.
+Onboarding SHALL offer a product tour demonstrating core capabilities (semantic search, agent chat, duplicate detection, folder/processing management), controllable manually (next, previous, pause) with a persistent skip action; skipping or finishing the tour ends onboarding and leaves the user in the application. Automatic progression SHALL NOT interrupt the user while adding photos or following guidance.
 
 #### Scenario: User lets the tour run
 
 - **WHEN** the user does not interact with the tour
-- **THEN** tour slides advance automatically on a timer through all capabilities
+- **THEN** optional tour slides may advance automatically without dismissing the photo-add or interactive guidance steps
 
 #### Scenario: User controls the tour manually
 

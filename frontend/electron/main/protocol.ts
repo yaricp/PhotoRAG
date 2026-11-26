@@ -1,8 +1,12 @@
 import { app, nativeImage, protocol, net } from 'electron'
-import { createHash } from 'crypto'
-import { mkdir, stat, writeFile } from 'fs/promises'
+import { execFile } from 'child_process'
+import { createHash, randomUUID } from 'crypto'
+import { mkdir, rename, rm, stat, writeFile } from 'fs/promises'
 import path from 'path'
 import { pathToFileURL } from 'url'
+import { promisify } from 'util'
+
+const runFile = promisify(execFile)
 
 const DEFAULT_THUMB_WIDTH = 360
 const DEFAULT_THUMB_HEIGHT = 270
@@ -15,6 +19,7 @@ function parsePositiveInt(value: string | null, fallback: number): number {
 
 function thumbnailCachePath(filePath: string, mtimeMs: number, width: number, height: number): string {
     const key = createHash('sha256')
+        .update('source-pixels-v2\0')
         .update(filePath)
         .update('\0')
         .update(String(Math.round(mtimeMs)))
@@ -35,15 +40,34 @@ async function getThumbnailPath(filePath: string, width: number, height: number)
         // Cache miss — generate below.
     }
 
-    let image = await nativeImage.createThumbnailFromPath(filePath, { width, height })
-    if (image.isEmpty()) {
-        const original = nativeImage.createFromPath(filePath)
-        if (original.isEmpty()) return null
-        image = original.resize({ width, height, quality: 'good' })
-    }
-
     await mkdir(path.dirname(cachePath), { recursive: true })
-    await writeFile(cachePath, image.toPNG())
+    const temporaryPath = `${cachePath}.${randomUUID()}.tmp.png`
+    try {
+        let original = nativeImage.createFromPath(filePath)
+        if (original.isEmpty() && process.platform === 'darwin') {
+            // ImageIO can decode formats such as WebP even with a misleading extension.
+            await runFile('/usr/bin/sips', [
+                '-s', 'format', 'png', '-Z', String(Math.max(width, height)), filePath, '--out', temporaryPath,
+            ], { timeout: 10000 })
+            original = nativeImage.createFromPath(temporaryPath)
+        }
+        if (original.isEmpty()) return null
+        const size = original.getSize()
+        const scale = Math.min(width / size.width, height / size.height, 1)
+        const image = scale < 1
+            ? original.resize({
+                width: Math.max(1, Math.round(size.width * scale)),
+                height: Math.max(1, Math.round(size.height * scale)),
+                quality: 'good',
+            })
+            : original
+        if (image.isEmpty()) return null
+
+        await writeFile(temporaryPath, image.toPNG())
+        await rename(temporaryPath, cachePath)
+    } finally {
+        await rm(temporaryPath, { force: true })
+    }
     return cachePath
 }
 

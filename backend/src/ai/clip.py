@@ -8,7 +8,7 @@ import open_clip
 import requests
 import torch
 from loguru import logger
-from PIL import Image
+from PIL import Image, ImageOps
 
 from src.config import CLIP_Settings
 from src.db.database import SessionLocal
@@ -270,7 +270,7 @@ class ClipTagger:
 
     def encode_image(self, filepath: str) -> list[float]:
         """Load, preprocess and encode an image. Returns a normalised feature vector as a plain list."""
-        image = self.preprocess(Image.open(filepath)).unsqueeze(0).to(self.device)
+        image = self.preprocess(ImageOps.exif_transpose(Image.open(filepath))).unsqueeze(0).to(self.device)
         with torch.no_grad():
             features = self.model.encode_image(image)
             features = features / features.norm(dim=-1, keepdim=True)
@@ -281,7 +281,7 @@ class ClipTagger:
         # self.load_model()
         if self.tags_features is None or not self.tags:
             return []
-        image = self.preprocess(Image.open(filepath)).unsqueeze(0).to(self.device)
+        image = self.preprocess(ImageOps.exif_transpose(Image.open(filepath))).unsqueeze(0).to(self.device)
         with torch.no_grad():
             image_features = self.model.encode_image(image)
             img_norm = image_features.norm(dim=-1, keepdim=True)
@@ -298,7 +298,7 @@ class ClipTagger:
         """Zero-Shot categorization. Returns list of (category_name, score)."""
         # self.load_or_compute_categories()
         # self.load_model()
-        image = self.preprocess(Image.open(filepath)).unsqueeze(0).to(self.device)
+        image = self.preprocess(ImageOps.exif_transpose(Image.open(filepath))).unsqueeze(0).to(self.device)
         with torch.no_grad():
             image_features = self.model.encode_image(image)
             image_features /= image_features.norm(dim=-1, keepdim=True)
