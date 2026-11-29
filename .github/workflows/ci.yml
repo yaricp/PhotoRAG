@@ -74,7 +74,7 @@ jobs:
 
   test-e2e:
     name: E2E tests (renderer)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
     defaults:
       run:
