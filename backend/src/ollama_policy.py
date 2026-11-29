@@ -6,6 +6,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from src.ai.message_content import message_content_text
+
 DEFAULT_URL = 'http://localhost:11434'
 INFERENCE_TIMEOUT = 120.0
 OCR_INFERENCE_TIMEOUT = 300.0
@@ -301,9 +303,11 @@ class OllamaClient:
             if isinstance(content, list):
                 texts = []
                 for block in content:
-                    if block.get('type') == 'text':
+                    if isinstance(block, str):
+                        texts.append(block)
+                    elif isinstance(block, dict) and block.get('type') == 'text' and isinstance(block.get('text'), str):
                         texts.append(block['text'])
-                    elif block.get('type') == 'image_url':
+                    elif isinstance(block, dict) and block.get('type') == 'image_url':
                         image_url = block['image_url']['url']
                         if not image_url.startswith('data:') or ';base64,' not in image_url:
                             raise ValueError('Ollama requires an inline base64 image')
@@ -326,11 +330,12 @@ class OllamaClient:
                 )
             if (
                 result.get('done_reason') == 'length'
-                or result.get('prompt_eval_count', 0) >= self.policy.effective_num_ctx - 256
+                or (result.get('prompt_eval_count') or 0) >= self.policy.effective_num_ctx - 256
             ):
                 raise ValueError('Ollama context overflow or truncated response; use a model with sufficient context.')
-            content = result.get('message', {}).get('content')
-            if not isinstance(content, str) or not content.strip():
+            message = result.get('message')
+            content = message_content_text(message.get('content')) if isinstance(message, dict) else ''
+            if not content.strip():
                 raise ValueError('Ollama returned an empty response')
             return AIMessage(content=content)
 

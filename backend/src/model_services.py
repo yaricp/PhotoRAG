@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from loguru import logger
 
+from src.ai.message_content import message_content_text
 from src.config import (
     CLIP_Settings,
     Embedding_Settings,
@@ -139,7 +140,7 @@ async def _call_remote_vision(cfg: dict, file_path: str, prompt_text: str, *, do
     logger.debug("[vision/remote] Sending request to model {}", model_name)
     response = await run_in_thread(llm.invoke, [msg])
     logger.debug("[vision/remote] Received response")
-    return response.content
+    return message_content_text(response.content)
 
 
 # ---------------------------------------------------------------------------

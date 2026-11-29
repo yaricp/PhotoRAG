@@ -150,7 +150,8 @@ class TestCallRemoteVision:
         with Image.open(BytesIO(base64.b64decode(url.split(",", 1)[1]))) as image:
             assert image.size == expected
 
-    def test_passes_base64_image_in_message(self, tmp_path):
+    @pytest.mark.parametrize("content", ["ok", [{"type": "text", "text": "ok"}]])
+    def test_passes_base64_image_in_message(self, tmp_path, content):
         from langchain_core.messages import HumanMessage
 
         from src.model_services import _call_remote_vision
@@ -158,7 +159,7 @@ class TestCallRemoteVision:
         f = tmp_path / "photo.jpg"
         Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
-        mock_response = MagicMock(content="ok")
+        mock_response = MagicMock(content=content)
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = mock_response
 
@@ -166,7 +167,7 @@ class TestCallRemoteVision:
         with patch("src.model_services._build_langchain_vision_model", return_value=mock_llm):
             import asyncio
 
-            asyncio.run(_call_remote_vision(cfg, str(f), "describe"))
+            assert asyncio.run(_call_remote_vision(cfg, str(f), "describe")) == "ok"
 
         call_args = mock_llm.invoke.call_args[0][0]
         assert len(call_args) == 1

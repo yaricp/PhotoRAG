@@ -11,6 +11,7 @@ vi.mock('electron', () => ({
         getPath: vi.fn(() => path.join(tmpdir(), 'photorag-protocol-test')),
     },
     nativeImage: {
+        createFromBitmap: vi.fn(),
         createThumbnailFromPath: vi.fn(() => Promise.resolve({
             isEmpty: () => false,
             toPNG: () => Buffer.from('thumb data'),
@@ -93,6 +94,23 @@ describe('protocol', () => {
         expect(await readFile(fileURLToPath(String(fetchedUrl)), 'utf8')).toBe('fallback thumb data')
         await handler(request)
         expect(nativeImage.createFromPath).toHaveBeenCalledTimes(1)
+    })
+
+    it('rotates EXIF-oriented thumbnail pixels before encoding the PNG', async () => {
+        const { nativeImage } = await import('electron')
+        const { orientThumbnail } = await import('../thumbnail-orientation')
+        const bitmap = Buffer.from([1, 2, 3, 4, 5, 6].flatMap(value => [value, 0, 0, 255]))
+        const image = {
+            getSize: () => ({ width: 3, height: 2 }),
+            toBitmap: () => bitmap,
+        } as Electron.NativeImage
+
+        orientThumbnail(image, 6)
+
+        expect(nativeImage.createFromBitmap).toHaveBeenCalledWith(
+            Buffer.from([4, 1, 5, 2, 6, 3].flatMap(value => [value, 0, 0, 255])),
+            { width: 2, height: 3 },
+        )
     })
 
     it('handler with missing path calls fetch with empty file://', async () => {

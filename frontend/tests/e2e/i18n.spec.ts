@@ -269,3 +269,37 @@ test.describe('Language persistence', () => {
         expect(body).toMatch(/[А-Яа-яЁё]/)
     })
 })
+
+test('keeps wizard navigation visible when cloud provider choices expand', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 420 })
+    await page.addInitScript(() => {
+        Object.defineProperty(window, 'electronAPI', {
+            configurable: true,
+            value: {
+                platform: 'win32',
+                checkSetupNeeded: async () => ({ needed: true }),
+                getSetupHardware: async () => ({
+                    platform: 'win32', ramGb: 16, gpu: null, ollamaAvailable: false, ollamaModels: [],
+                }),
+                getBackendPort: async () => 8000,
+            },
+        })
+    })
+    await mockSettingsApi(page)
+    await page.goto(BASE_URL)
+    await page.getByRole('button', { name: /^continue$/i }).click()
+    await page.getByRole('button', { name: /get started/i }).click()
+    await page.getByRole('button', { name: /confirm hardware/i }).click()
+
+    const next = page.getByRole('button', { name: /^continue$/i })
+    const before = await next.boundingBox()
+    await page.getByRole('radio', { name: /allow selected photos/i }).check()
+    await expect(next).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: /^back$/i })).toBeInViewport({ ratio: 1 })
+    expect((await next.boundingBox())?.y).toBe(before?.y)
+
+    await page.getByRole('checkbox', { name: 'OpenAI' }).check()
+    await expect(next).toBeInViewport({ ratio: 1 })
+    await next.click()
+    await expect(page.getByRole('heading', { name: /recommended setup/i })).toBeVisible()
+})

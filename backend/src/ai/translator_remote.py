@@ -1,6 +1,8 @@
 from langchain_core.messages import HumanMessage, SystemMessage
 from loguru import logger
 
+from src.ai.message_content import message_content_text
+
 
 class RemoteTranslator:
     """
@@ -57,18 +59,10 @@ class RemoteTranslator:
         ]
         try:
             response = self.llm.invoke(messages)
-            content = response.content
-            if isinstance(content, list):
-                fragments = []
-                for block in content:
-                    if isinstance(block, str):
-                        fragments.append(block)
-                    elif isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
-                        fragments.append(block["text"])
-                content = "".join(fragments)
-            if not isinstance(content, str) or not content.strip():
+            content = message_content_text(response.content).strip()
+            if not content:
                 raise ValueError("Translation model returned no text")
-            return content.strip()
+            return content
         except Exception as exc:
             logger.error("[RemoteTranslator] LLM call failed: {}", type(exc).__name__)
             raise

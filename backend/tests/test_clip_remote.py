@@ -44,7 +44,7 @@ SAMPLE_CATEGORIES = ["Nature", "Urban", "People", "Food", "Sports"]
 
 
 class TestRemoteClipTaggerGetTags:
-    def _make_tagger(self, llm_response: str):
+    def _make_tagger(self, llm_response: str | list[dict]):
         from src.ai.clip_remote import RemoteClipTagger
 
         mock_llm = MagicMock()
@@ -72,6 +72,21 @@ class TestRemoteClipTaggerGetTags:
         assert isinstance(result, list)
         assert all(isinstance(t, tuple) and len(t) == 2 for t in result)
         assert ("tag_0", pytest.approx(0.9)) in result
+
+    @pytest.mark.parametrize(("method", "label"), [("get_tags", "tag_0"), ("get_categories", "Nature")])
+    def test_accepts_gemini_text_blocks(self, tmp_path, method, label):
+        image = tmp_path / "img.jpg"
+        Image.new("RGB", (32, 24)).save(image)
+        raw = json.dumps([{"tag": label, "score": 0.9}])
+        tagger = self._make_tagger(
+            [
+                {"type": "reasoning", "reasoning": "ignore"},
+                {"type": "text", "text": raw[:10]},
+                {"type": "text", "text": raw[10:]},
+            ]
+        )
+        assert getattr(tagger, method)(str(image)) == [(label, pytest.approx(0.9))]
+        assert tagger.llm.invoke.call_count == 1
 
     def test_filters_below_threshold(self, tmp_path):
         f = tmp_path / "img.jpg"
@@ -115,7 +130,7 @@ class TestRemoteClipTaggerGetTags:
         llm = MagicMock()
         llm.invoke.side_effect = [
             MagicMock(content='[{"tag":"tag_0","score":0.9'),
-            MagicMock(content='[{"tag":"tag_0","score":0.9}]'),
+            MagicMock(content=[{"type": "text", "text": '[{"tag":"tag_0","score":0.9}]'}]),
         ]
         tagger = RemoteClipTagger(llm, SAMPLE_TAGS, SAMPLE_CATEGORIES)
         assert tagger.get_tags(str(f)) == [('tag_0', pytest.approx(0.9))]

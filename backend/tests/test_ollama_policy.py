@@ -279,7 +279,8 @@ def test_request_carries_context_and_embedding_disables_truncation(role):
         assert observed[0]['truncate'] is False
 
 
-def test_inline_image_is_forwarded_to_ollama_without_loss():
+@pytest.mark.parametrize('answer', ['A red car.', [{'type': 'text', 'text': 'A red car.'}]])
+def test_inline_image_is_forwarded_to_ollama_without_loss(answer):
     p = policy_module()
     from langchain_core.messages import HumanMessage
 
@@ -287,13 +288,13 @@ def test_inline_image_is_forwarded_to_ollama_without_loss():
 
     def request(url, payload, timeout):
         observed.append(payload)
-        return {'message': {'content': 'A red car.'}}
+        return {'message': {'content': answer}, 'prompt_eval_count': None}
 
     image_b64 = 'AAECAwQ='
     message = HumanMessage(
         content=[
             {'type': 'image_url', 'image_url': {'url': f'data:image/jpeg;base64,{image_b64}'}},
-            {'type': 'text', 'text': 'Describe this photo.'},
+            'Describe this photo.',
         ]
     )
     with (

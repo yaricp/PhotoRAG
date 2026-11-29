@@ -18,6 +18,7 @@ import math
 from langchain_core.messages import HumanMessage
 from loguru import logger
 
+from src.ai.message_content import message_content_text
 from src.image_preproc import model_image_url
 
 MAX_TAGS_PER_CALL = 200
@@ -108,7 +109,7 @@ class RemoteClipTagger:
 
         try:
             response = self.llm.invoke([msg])
-            items = self._parse_response(response.content)
+            items = self._parse_response(message_content_text(response.content))
         except Exception as exc:
             message = str(exc).lower()
             if len(candidates) > 1 and "context" in message and ("exceed" in message or "too long" in message):
@@ -176,7 +177,7 @@ class RemoteClipTagger:
             except Exception:
                 raise
             try:
-                items = parse(corrected.content)
+                items = parse(message_content_text(corrected.content))
             except (json.JSONDecodeError, AttributeError, TypeError) as repair_error:
                 raise ValueError(
                     "[RemoteClipTagger] Model returned malformed JSON after one repair attempt"

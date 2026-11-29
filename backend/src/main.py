@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage
 from loguru import logger
 from pydantic import BaseModel
 
+from src.ai.message_content import message_content_text
 from src.config import Api_Settings
 from src.db.database import Session, SessionLocal
 from src.db_service import (
@@ -685,12 +686,7 @@ async def chat_with_agent_endpoint(request: ChatRequest) -> ChatResponse:
                 raise classified from exc
             raise
 
-    last_msg = result["messages"][-1]
-    content = last_msg.content
-    if isinstance(content, list):
-        content = " ".join(
-            block["text"] for block in content if isinstance(block, dict) and block.get("type") == "text"
-        )
+    content = message_content_text(result["messages"][-1].content)
 
     return ChatResponse(response=content, thread_id=thread_id, photos=result["photos"])
 

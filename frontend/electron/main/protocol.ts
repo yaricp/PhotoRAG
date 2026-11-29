@@ -5,6 +5,7 @@ import { mkdir, rename, rm, stat, writeFile } from 'fs/promises'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import { promisify } from 'util'
+import { orientThumbnail, readThumbnailOrientation } from './thumbnail-orientation'
 
 const runFile = promisify(execFile)
 
@@ -52,8 +53,14 @@ async function getThumbnailPath(filePath: string, width: number, height: number)
             original = nativeImage.createFromPath(temporaryPath)
         }
         if (original.isEmpty()) return null
+        const orientation = process.platform === 'win32' ? await readThumbnailOrientation(filePath) : 1
         const size = original.getSize()
-        const scale = Math.min(width / size.width, height / size.height, 1)
+        const swapsAxes = orientation >= 5 && orientation <= 8
+        const scale = Math.min(
+            (swapsAxes ? height : width) / size.width,
+            (swapsAxes ? width : height) / size.height,
+            1,
+        )
         const image = scale < 1
             ? original.resize({
                 width: Math.max(1, Math.round(size.width * scale)),
@@ -62,8 +69,10 @@ async function getThumbnailPath(filePath: string, width: number, height: number)
             })
             : original
         if (image.isEmpty()) return null
+        const oriented = orientThumbnail(image, orientation)
+        if (oriented.isEmpty()) return null
 
-        await writeFile(temporaryPath, image.toPNG())
+        await writeFile(temporaryPath, oriented.toPNG())
         await rename(temporaryPath, cachePath)
     } finally {
         await rm(temporaryPath, { force: true })

@@ -21,6 +21,7 @@ imagehash
 watchdog
 huey==2.5.0
 sqlite-vec
+tzdata; sys_platform == "win32"
 langchain-core
 langchain
 langchain-openai

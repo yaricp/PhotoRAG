@@ -129,7 +129,7 @@ export function SetupWizard({ onComplete }: Props) {
     }
 
     return (
-        <div className={(step === 'folders' || step === 'model-config' || step === 'preset') ? 'wizard-container wizard-container--bounded' : 'wizard-container'} data-selected-preset={selectedPresetId ?? undefined}>
+        <div className={(step === 'folders' || step === 'model-config' || step === 'preset' || step === 'questions') ? 'wizard-container wizard-container--bounded' : 'wizard-container'} data-selected-preset={selectedPresetId ?? undefined}>
             <div className="wizard-logo">
                 <img src={icon} alt="PhotoRAG" className="wizard-logo__img" />
                 <span className="wizard-logo__name">PhotoRAG</span>

@@ -15,11 +15,22 @@ client = TestClient(app)
 
 
 @pytest.mark.asyncio
-async def test_chat_endpoint_success():
+@pytest.mark.parametrize(
+    "content",
+    [
+        "I found 2 photos of money for you.",
+        [
+            "I found ",
+            {"type": "reasoning", "reasoning": "hidden"},
+            {"type": "text", "text": "2 photos of money for you."},
+        ],
+    ],
+)
+async def test_chat_endpoint_success(content):
     """Test the POST /api/chat/ endpoint with a successful agent response"""
 
     # Mock the LangGraph agent's ainvoke method
-    mock_response = {"messages": [AIMessage(content="I found 2 photos of money for you.")], "photos": []}
+    mock_response = {"messages": [AIMessage(content=content)], "photos": []}
 
     with patch("src.main.agent_app.ainvoke", new_callable=AsyncMock) as mock_ainvoke:
         mock_ainvoke.return_value = mock_response

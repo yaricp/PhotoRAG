@@ -275,7 +275,6 @@ export function StepModelConfig({ compact = false, onDone, selectedPresetId, gui
                 </p>
             )}
 
-            {error && <div className="models-page__error">{error}</div>}
 
             {geminiConfigs.length > 0 && (
                 <section className="wizard-gemini-key-panel" aria-labelledby="wizard-gemini-key-title">
@@ -533,6 +532,7 @@ export function StepModelConfig({ compact = false, onDone, selectedPresetId, gui
             </div>
 
             </div>
+            {error && <div className="models-page__error wizard-model-setup__error" role="alert">{error}</div>}
             {(!compact || manualAction || error) && <div className={compact ? "wizard-actions wizard-model-setup__actions" : "wizard-actions"}>
                 <button
                     className="wizard-btn wizard-btn--primary"

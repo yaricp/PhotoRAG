@@ -39,5 +39,5 @@ See also: docs/auto_updates.md.
 
 - Use `Release-As: 0.1.6` in the release preparation commit body so Release Please uses the intended version. The published baseline in the manifest stays at 0.1.5 until the release PR updates it together with the changelog.
 - Review the generated release PR for version consistency and use the 0.1.6 draft to confirm user-facing changes and platform verification.
-- For a coordinated desktop release, finish the native Windows x64 setup and first-photo smoke test. Keep the Windows ARM64 and Linux AppImage runtime checks recorded separately from artifact verification.
+- The user confirmed Windows x64 pre9 setup and photo processing in QEMU. A native Windows Ollama run, Windows ARM64 runtime check, and Linux AppImage desktop run remain open. Record them separately from the verified package contents and VM results.
 - Run the installer workflow for the exact release tag and verify the macOS universal, Windows x64, Windows ARM64 and Linux x64 assets. When Release Please creates the tag with the repository token, explicitly dispatch **Build installers** with that tag.

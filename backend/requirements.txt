@@ -27,6 +27,7 @@ geopy
 loguru
 sentence_transformers
 sqlite-vec
+tzdata; sys_platform == "win32"
 langchain-openai
 imagehash
 

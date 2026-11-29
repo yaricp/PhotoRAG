@@ -256,6 +256,26 @@ describe('SetupWizard', () => {
         expect(mockApi.pullOllamaModel).not.toHaveBeenCalled()
     })
 
+    it('keeps the Ollama check inside optional local presets for cloud setup', async () => {
+        mockApi.platform = 'win32'
+        mockApi.getSetupHardware.mockResolvedValue({
+            platform: 'win32', ramGb: 32, gpu: null, ollamaAvailable: true, ollamaModels: [],
+        })
+        render(<SetupWizard onComplete={vi.fn()} />)
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /get started/i }))
+        fireEvent.click(await screen.findByRole('button', { name: /confirm hardware/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /allow selected photos/i }))
+        fireEvent.click(screen.getByRole('checkbox', { name: /google.*gemini/i }))
+        fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+
+        expect(await screen.findByRole('button', { name: /choose google gemini cloud/i })).toBeEnabled()
+        const checks = screen.getAllByRole('button', { name: /test photo processing/i, hidden: true })
+        expect(checks.length).toBeGreaterThan(0)
+        for (const check of checks) expect(check.closest('details')).not.toHaveAttribute('open')
+        expect(mockApi.checkSetupOllamaImage).not.toHaveBeenCalled()
+    })
+
     it('resumes a paused local setup through a fresh hardware check', async () => {
         const windows = { platform: 'win32', ramGb: 32, gpu: null, ollamaAvailable: false, ollamaModels: [] }
         mockApi.getSetupHardware.mockResolvedValue(windows)
@@ -1229,6 +1249,27 @@ describe('StepModelConfig guided preset review', () => {
         const googleConfigs = savedConfigs.filter(config => config.model_provider === 'google_genai')
         expect(googleConfigs).toHaveLength(6)
         expect(googleConfigs.every(config => config.api_key === 'no-fixed-prefix-required')).toBe(true)
+    })
+
+    it('shows a save failure outside the scrolling body and allows retry', async () => {
+        const onDone = vi.fn()
+        mockApi.saveModelConfigs.mockRejectedValueOnce(new Error('database or disk is full'))
+        render(<StepModelConfig compact onDone={onDone} selectedPresetId="gemini-free"
+            guidedAnswers={{ ...hybridAnswers, privacy: 'cloud_ok', availableApiKeys: ['google_genai'] }}
+            hardware={hardware} />)
+
+        fireEvent.change(await screen.findByLabelText('API key (required)'), { target: { value: 'test-key' } })
+        fireEvent.click(screen.getByRole('checkbox', { name: /I understand that the listed text and metadata may be sent to cloud services/i }))
+        const button = screen.getByRole('button', { name: 'Continue' })
+        fireEvent.click(button)
+
+        const message = await screen.findByRole('alert')
+        expect(message).toHaveTextContent('database or disk is full')
+        expect(message.closest('.wizard-model-setup__body')).toBeNull()
+        expect(button).toBeEnabled()
+        expect(onDone).not.toHaveBeenCalled()
+        fireEvent.click(button)
+        await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
     })
 
     it('keeps Gemini setup deferrable and labels empty-key roles as not configured', async () => {

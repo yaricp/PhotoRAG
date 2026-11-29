@@ -1,6 +1,7 @@
 from langchain_core.messages import HumanMessage
 from loguru import logger
 
+from src.ai.message_content import message_content_text
 from src.image_preproc import model_image_url
 
 OCR_PROMPT = (
@@ -26,7 +27,7 @@ class RemoteOCR:
         )
         try:
             response = self.llm.invoke([msg])
-            return response.content.strip()
+            return message_content_text(response.content).strip()
         except Exception as exc:
             logger.error("[RemoteOCR] LLM call failed: {}", type(exc).__name__)
             raise

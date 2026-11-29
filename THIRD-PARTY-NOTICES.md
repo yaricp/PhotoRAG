@@ -285,6 +285,15 @@ linked into a single binary), which satisfies LGPL's relinking requirement.
 | Copyright | Tailwind Labs, Inc. |
 | Source | https://github.com/tailwindlabs/heroicons |
 
+### exifr
+
+| Field | Value |
+|---|---|
+| Purpose | Read EXIF orientation for Windows thumbnails |
+| License | MIT |
+| Copyright | Mike Kovařík, Mutiny.cz |
+| Source | https://github.com/MikeKovarik/exifr |
+
 ### Vite / electron-vite
 
 | License | MIT |

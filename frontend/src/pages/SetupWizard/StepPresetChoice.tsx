@@ -87,8 +87,18 @@ export function StepPresetChoice({
     const needsOllamaImageCheck = !!onCheckOllamaImage && !ollamaImageReady
     const usesOllamaForPhotos = (preset: PresetDefinition) => preset.id === 'local-ollama'
         || (preset.id === 'hybrid' && hardware.ollamaAvailable)
-    const showImageCheck = needsOllamaImageCheck && hardware.ollamaAvailable &&
-        presets.some(preset => usesOllamaForPhotos(preset) && respectsPrivacy(preset) && isPresetUsableOnHardware(preset, hardware))
+    const imageCheck = (preset: PresetDefinition) => (
+        needsOllamaImageCheck && hardware.ollamaAvailable && usesOllamaForPhotos(preset)
+        && respectsPrivacy(preset) && isPresetUsableOnHardware(preset, hardware)
+    ) ? (
+        <div className="wizard-notice">
+            <p>{t('wizard.presetSelection.ollamaImageHint')}</p>
+            <button type="button" className="wizard-btn wizard-btn--secondary" disabled={testingImage} onClick={() => void testImage()}>
+                {t(testingImage ? 'wizard.presetSelection.ollamaImageTesting' : 'wizard.presetSelection.ollamaImageTest')}
+            </button>
+            {imageTestFailed && <p role="alert">{t('wizard.presetSelection.ollamaImageFailed')}</p>}
+        </div>
+    ) : null
 
     const selectButton = (preset: PresetDefinition, primary = false) => (
         <button
@@ -148,15 +158,6 @@ export function StepPresetChoice({
                         {checkFailed && <p role="alert">{t('wizard.hardware.error')}</p>}
                     </div>
                 )}
-                {showImageCheck && (
-                    <div className="wizard-notice">
-                        <p>{t('wizard.presetSelection.ollamaImageHint')}</p>
-                        <button type="button" className="wizard-btn wizard-btn--secondary" disabled={testingImage} onClick={() => void testImage()}>
-                            {t(testingImage ? 'wizard.presetSelection.ollamaImageTesting' : 'wizard.presetSelection.ollamaImageTest')}
-                        </button>
-                        {imageTestFailed && <p role="alert">{t('wizard.presetSelection.ollamaImageFailed')}</p>}
-                    </div>
-                )}
                 {recommended ? (
                     <section className="wizard-recommended-card" aria-label={t('wizard.presetSelection.recommendation')}>
                         <p className="wizard-recommended-card__eyebrow">{t('wizard.presetSelection.recommendation')}</p>
@@ -165,6 +166,7 @@ export function StepPresetChoice({
                         {recommended.warningKey && <p className="wizard-notice wizard-notice--warning" role="note">{t(recommended.warningKey)}</p>}
                         <p className="wizard-preset-placement">{t(presetPlacementKey(recommended))}</p>
                         {hybridChatChoice(recommended)}
+                        {imageCheck(recommended)}
                         {selectButton(recommended, true)}
                     </section>
                 ) : (
@@ -195,6 +197,7 @@ export function StepPresetChoice({
                                             : needsOllama && <p>{t('wizard.presetSelection.ollamaRequired')}</p>}
                                         {needsMoreRam && <p>{t('wizard.presetSelection.ramRequired', { ram: preset.minimumRamGb })}</p>}
                                         {hybridChatChoice(preset)}
+                                        {imageCheck(preset)}
                                     </div>
                                     <div className="wizard-preset-option__actions">
                                         {selectButton(preset)}

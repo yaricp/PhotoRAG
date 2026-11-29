@@ -20,13 +20,14 @@ from PIL import Image
 
 
 class TestRemoteOCR:
-    def test_returns_text_from_llm(self, tmp_path):
+    @pytest.mark.parametrize("content", ["  Hello World  ", [{"type": "text", "text": "  Hello World  "}]])
+    def test_returns_text_from_llm(self, tmp_path, content):
         from src.ai.ocr_remote import RemoteOCR
 
         f = tmp_path / "doc.jpg"
         Image.new("RGB", (32, 24)).save(f, format="JPEG")
 
-        mock_response = MagicMock(content="  Hello World  ")
+        mock_response = MagicMock(content=content)
         mock_llm = MagicMock()
         mock_llm.invoke.return_value = mock_response
 

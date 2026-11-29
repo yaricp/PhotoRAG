@@ -7,6 +7,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.prebuilt import ToolNode
 from loguru import logger
 
+from src.ai.message_content import message_content_text
 from src.ai.prompts import get_prompt
 from src.db.database import SessionLocal
 from src.db_service import get_setting
@@ -151,7 +152,7 @@ def extract_photos(state: AgentState) -> dict:
         if not isinstance(msg, ToolMessage):
             break
         try:
-            data = json.loads(msg.content)
+            data = json.loads(message_content_text(msg.content))
             if isinstance(data, list):
                 for item in data:
                     try:
