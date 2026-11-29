@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.6](https://github.com/yaricp/PhotoRAG/compare/photorag-v0.1.5...photorag-v0.1.6) (2026-11-29)
+
+
+### Features
+
+* implement guided wizard onboarding ([3e0b477](https://github.com/yaricp/PhotoRAG/commit/3e0b477e105e7d67f81e5bb3acfc23180581d490))
+* localize known provider-error statuses in the chat UI ([44282b5](https://github.com/yaricp/PhotoRAG/commit/44282b52fb35af80383ccd9c96d66135da21f506))
+* prepare PhotoRAG 0.1.6 for release ([e39557f](https://github.com/yaricp/PhotoRAG/commit/e39557ffbef90d33114918c96287c19746736629))
+* surface HTTP status via typed ApiError in api client ([b7e119e](https://github.com/yaricp/PhotoRAG/commit/b7e119ec7512095b84d7e571518f9d685e4aeeb8))
+
+
+### Bug Fixes
+
+* complete PhotoRAG 0.1.6 prerelease follow-ups ([e8398e9](https://github.com/yaricp/PhotoRAG/commit/e8398e98c3415b4b96824ba3b5484b4204895e64))
+* complete provider error handling review ([be357e7](https://github.com/yaricp/PhotoRAG/commit/be357e79e53091fce30767d899e89ca4aa6d6f22))
+* **linux:** dereference bundled Python symlinks ([b0bd301](https://github.com/yaricp/PhotoRAG/commit/b0bd301e0f737cd952e9c1df8e9d038a2244efa9))
+* **linux:** exit after first AppImage setup ([67d1168](https://github.com/yaricp/PhotoRAG/commit/67d1168684d55cd2e690a7ef6f0beac4e15a2e1b))
+* **linux:** improve AppImage first-run flow ([166733c](https://github.com/yaricp/PhotoRAG/commit/166733caddb9e9519ad22f1d6e966ee1d158a7b5))
+* **linux:** open AppImage with safe display defaults ([828b18a](https://github.com/yaricp/PhotoRAG/commit/828b18a37cdd2922ff2993e8c67d28b3370bed53))
+* **linux:** override implicit ozone hints ([01ae106](https://github.com/yaricp/PhotoRAG/commit/01ae1065a21d2a8aa24d20b243d7dc72d7ec0dab))
+* **linux:** select X11 by default for AppImage ([ee850fe](https://github.com/yaricp/PhotoRAG/commit/ee850fee151bf864e6c1ae1e03aeb5c9aa62407c))
+* **linux:** show next step after app image setup ([770b76a](https://github.com/yaricp/PhotoRAG/commit/770b76aa2e4b6d9f128853cff7bc9d514ccafa78))
+* **linux:** show startup window and log renderer failures ([f6c4cc2](https://github.com/yaricp/PhotoRAG/commit/f6c4cc2214697b42e166fecf5198a8132f970dac))
+* localize provider model-not-found (HTTP 422) via chat.errors.404 key ([03533b3](https://github.com/yaricp/PhotoRAG/commit/03533b3072c42c6c56370dafd46abff1ae1fc4b6))
+
 ## [0.1.5](https://github.com/yaricp/PhotoRAG/compare/photorag-v0.1.4...photorag-v0.1.5) (2026-10-06)
 
 ### Platform verification
